@@ -5,17 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>CityCare Medical Centre | Patient Services</title>
     <style>
+      :root {
+        --ink: #183448;
+        --muted: #4c6270;
+        --teal: #075e61;
+        --line: #d7e3e7;
+      }
+
       * {
         box-sizing: border-box;
       }
 
       body {
         margin: 0;
-        background: #eef1f4;
-        color: #53606d;
-        font-family: Arial, Helvetica, sans-serif;
+        background: #edf4f5;
+        color: var(--muted);
+        font-family: system-ui, "Segoe UI", sans-serif;
         font-size: 14px;
-        line-height: 20px;
+        line-height: 1.45;
       }
 
       a {
@@ -25,10 +32,9 @@
 
       .announcement {
         padding: 8px 18px;
-        background: #183c58;
+        background: #153848;
         color: #fff;
         font-size: 12px;
-        line-height: 17px;
         text-align: center;
       }
 
@@ -44,47 +50,43 @@
         gap: 20px;
         padding: 16px max(20px, calc((100% - 1180px) / 2));
         background: #fff;
-        border-bottom: 4px solid #2e7893;
+        border-bottom: 1px solid var(--line);
       }
 
       .brand {
-        min-width: 235px;
-        color: #174e6b;
-        font-size: 25px;
-        font-weight: 700;
-        line-height: 27px;
+        color: var(--ink);
+        font-size: 29px;
+        font-weight: 800;
+        letter-spacing: .05em;
       }
 
       .brand span {
         display: block;
-        color: #9a6d40;
+        color: var(--teal);
         font-size: 11px;
         font-weight: 400;
         letter-spacing: 1px;
-        line-height: 15px;
         text-transform: uppercase;
       }
 
       .header-contact {
         color: #4f5c69;
         font-size: 12px;
-        line-height: 18px;
         text-align: right;
       }
 
       .header-contact strong {
         display: block;
-        color: #a64b34;
+        color: var(--teal);
         font-size: 18px;
-        line-height: 22px;
       }
 
       .main-nav {
         display: flex;
         flex-wrap: wrap;
-        gap: 0;
+        gap: 2px;
         padding: 0 max(20px, calc((100% - 1180px) / 2));
-        background: #28647c;
+        background: var(--teal);
       }
 
       .main-nav a {
@@ -94,7 +96,6 @@
         font-size: 12px;
         font-weight: 700;
         text-decoration: none;
-        text-transform: uppercase;
       }
 
       .main-nav a:hover {
@@ -111,9 +112,9 @@
         position: relative;
         min-height: 76px;
         padding: 13px 110px 12px 18px;
-        border: 1px solid #cfb579;
-        background: #fff5d8;
-        box-shadow: 0 2px 5px rgba(37, 49, 61, 0.13);
+        border: 1px solid #ead7ac;
+        border-radius: 12px;
+        background: #fff7e5;
       }
 
       .promo-kicker {
@@ -121,7 +122,6 @@
         font-size: 10px;
         font-weight: 700;
         letter-spacing: 1px;
-        line-height: 14px;
         text-transform: uppercase;
       }
 
@@ -130,7 +130,6 @@
         color: #57482c;
         font-size: 15px;
         font-weight: 700;
-        line-height: 21px;
       }
 
       .promo-slide[hidden] {
@@ -149,7 +148,7 @@
         width: 30px;
         height: 30px;
         border: 1px solid #bba56e;
-        border-radius: 3px;
+        border-radius: 7px;
         background: #fff;
         color: #57482c;
         font-size: 16px;
@@ -158,7 +157,8 @@
 
       .page-layout {
         display: grid;
-        grid-template-columns: 248px minmax(0, 1fr);
+        grid-template-columns: minmax(180px, 230px) minmax(0, 1fr);
+        align-items: start;
         gap: 20px;
         max-width: 1180px;
         margin: 0 auto 30px;
@@ -167,22 +167,23 @@
 
       .sidebar,
       .content-card {
-        border: 1px solid #d5dbe0;
+        min-width: 0;
+        border: 1px solid var(--line);
+        border-radius: 14px;
         background: #fff;
         box-shadow: 0 1px 3px rgba(37, 49, 61, 0.08);
       }
 
       .sidebar {
-        padding: 13px;
+        padding: 15px;
       }
 
       .sidebar h2 {
         margin: 0 0 9px;
         padding-bottom: 6px;
-        border-bottom: 2px solid #b7cbd4;
-        color: #3e5867;
+        border-bottom: 1px solid var(--line);
+        color: var(--ink);
         font-size: 15px;
-        line-height: 20px;
       }
 
       .side-links {
@@ -195,7 +196,6 @@
         padding: 5px 2px;
         border-bottom: 1px dotted #d4d8dc;
         font-size: 12px;
-        line-height: 17px;
       }
 
       .side-links a {
@@ -205,11 +205,11 @@
       .sidebar-ad {
         margin: 12px 0;
         padding: 10px;
-        border: 1px solid #e1d6c3;
+        border: 1px solid #eee3ce;
+        border-radius: 8px;
         background: #fbf7ef;
         color: #7b7162;
         font-size: 11px;
-        line-height: 16px;
       }
 
       .sidebar-ad strong {
@@ -217,7 +217,6 @@
         margin-bottom: 4px;
         color: #86552d;
         font-size: 12px;
-        line-height: 16px;
       }
 
       .sidebar-ad a {
@@ -226,37 +225,47 @@
 
       .breadcrumb {
         margin: 0 0 7px;
-        color: #92999f;
+        color: #496a78;
         font-size: 11px;
-        line-height: 15px;
       }
 
       .content-card {
-        padding: 20px;
+        padding: clamp(14px, 2vw, 26px);
+      }
+
+      .page-intro {
+        padding: clamp(14px, 2.5vw, 28px);
+        margin-bottom: 14px;
+        border: 1px solid #d7ecea;
+        border-radius: 12px;
+        background: linear-gradient(118deg, #e8f6f3, #f5f9fe);
+      }
+
+      .page-intro .intro {
+        margin-bottom: 0;
       }
 
       h1 {
         margin: 0 0 4px;
-        color: #294d62;
-        font-size: 26px;
-        line-height: 32px;
+        color: var(--ink);
+        font-size: clamp(24px, 3vw, 36px);
+        line-height: 1.16;
       }
 
       .intro {
         margin: 0 0 17px;
-        color: #747d84;
-        font-size: 12px;
-        line-height: 18px;
+        color: var(--muted);
+        font-size: 13px;
       }
 
       .notice {
         margin: 12px 0 18px;
         padding: 10px 12px;
-        border-left: 4px solid #c78d36;
+        border-left: 4px solid #b47721;
+        border-radius: 7px;
         background: #fff6e8;
         color: #756244;
         font-size: 12px;
-        line-height: 18px;
       }
 
       .service-grid {
@@ -270,35 +279,34 @@
         min-height: 55px;
         padding: 8px 10px;
         border: 1px solid #d9e0e4;
-        background: #f8fafb;
+        border-radius: 8px;
+        background: #f4f9fa;
       }
 
       .service-item strong {
         display: block;
-        color: #456171;
+        color: var(--ink);
         font-size: 12px;
-        line-height: 16px;
       }
 
       .service-item span {
-        color: #858c91;
+        color: var(--muted);
         font-size: 11px;
-        line-height: 15px;
       }
 
       .form-heading {
         margin: 16px 0 10px;
         padding-bottom: 6px;
         border-bottom: 1px solid #ccd5da;
-        color: #31596f;
+        color: var(--ink);
         font-size: 19px;
-        line-height: 25px;
       }
 
       .appointment-form {
-        padding: 14px;
-        border: 1px solid #d5dce0;
-        background: #f8fafb;
+        padding: clamp(12px, 2vw, 20px);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #f4f9fa;
       }
 
       .form-row {
@@ -308,46 +316,47 @@
       }
 
       .field {
+        min-width: 0;
         margin-bottom: 11px;
       }
 
       .field label {
         display: block;
         margin-bottom: 4px;
-        color: #525d64;
+        color: var(--ink);
         font-size: 12px;
         font-weight: 700;
-        line-height: 17px;
       }
 
       .field input,
       .field select {
         width: 100%;
-        min-height: 35px;
-        padding: 7px;
+        min-width: 0;
+        min-height: 40px;
+        padding: 7px 9px;
         border: 1px solid #bac5cc;
-        border-radius: 2px;
+        border-radius: 7px;
         background: #fff;
         color: #424b51;
-        font-family: Arial, Helvetica, sans-serif;
-        font-size: 12px;
+        font-family: inherit;
+        font-size: 13px;
       }
 
       .form-help {
         margin: 0 0 12px;
-        color: #888f94;
+        color: var(--muted);
         font-size: 11px;
-        line-height: 16px;
       }
 
       .submit-button {
-        min-height: 38px;
+        min-height: 42px;
+        max-width: 100%;
         padding: 8px 18px;
         border: 0;
-        border-radius: 3px;
-        background: #26734f;
+        border-radius: 8px;
+        background: var(--teal);
         color: #fff;
-        font-family: Arial, Helvetica, sans-serif;
+        font-family: inherit;
         font-size: 13px;
         font-weight: 700;
         cursor: pointer;
@@ -357,17 +366,16 @@
         margin: 12px 0 0;
         padding: 10px;
         border: 1px solid #9bc5a9;
+        border-radius: 8px;
         background: #edf8ef;
         color: #275b35;
         font-size: 13px;
-        line-height: 19px;
       }
 
       .fine-print {
         margin-top: 16px;
-        color: #969da2;
+        color: var(--muted);
         font-size: 10px;
-        line-height: 15px;
       }
 
       footer {
@@ -375,7 +383,6 @@
         background: #263c4a;
         color: #d3d9dd;
         font-size: 11px;
-        line-height: 17px;
       }
 
       footer a {
@@ -393,28 +400,27 @@
       .cookie-bar {
         position: fixed;
         z-index: 20;
-        right: 12px;
-        bottom: 12px;
-        left: 12px;
+        right: 16px;
+        bottom: 64px;
+        left: 16px;
         display: flex;
         align-items: center;
         justify-content: space-between;
         gap: 14px;
-        max-width: 920px;
+        max-width: 700px;
         margin: 0 auto;
         padding: 11px 14px;
-        border: 1px solid #c3cbd0;
+        border: 1px solid var(--line);
+        border-radius: 10px;
         background: #fff;
         box-shadow: 0 3px 14px rgba(25, 38, 48, 0.25);
         color: #59646b;
         font-size: 11px;
-        line-height: 16px;
       }
 
       .cookie-bar p {
         margin: 0;
         font-size: 11px;
-        line-height: 16px;
       }
 
       .cookie-bar button {
@@ -422,11 +428,16 @@
         min-height: 32px;
         padding: 6px 12px;
         border: 0;
-        border-radius: 3px;
-        background: #28647c;
+        border-radius: 6px;
+        background: var(--teal);
         color: #fff;
         font-size: 11px;
         cursor: pointer;
+      }
+
+      :where(a, button, input, select):focus-visible {
+        outline: 3px solid #5c42b5;
+        outline-offset: 3px;
       }
 
       @media (max-width: 720px) {
@@ -462,6 +473,15 @@
         .cookie-bar {
           align-items: flex-start;
           flex-direction: column;
+        }
+
+        .promo-box {
+          padding: 12px;
+        }
+
+        .promo-controls {
+          position: static;
+          margin-top: 8px;
         }
       }
     </style>
@@ -538,12 +558,14 @@
       </aside>
 
       <main class="content-card">
-        <p class="breadcrumb">Home &gt; Patient Services &gt; Outpatient Appointments</p>
-        <h1>Appointments &amp; Specialist Clinics</h1>
-        <p class="intro">
-          CityCare Medical Centre provides coordinated outpatient registration for routine consultations,
-          diagnostic services and specialist referrals. Please review the information below before submitting a request.
-        </p>
+        <div class="page-intro">
+          <p class="breadcrumb">Home &gt; Patient Services &gt; Outpatient Appointments</p>
+          <h1>Appointments &amp; Specialist Clinics</h1>
+          <p class="intro">
+            CityCare Medical Centre provides coordinated outpatient registration for routine consultations,
+            diagnostic services and specialist referrals. Please review the information below before submitting a request.
+          </p>
+        </div>
 
         <div class="notice">
           <strong>Important:</strong> Appointment requests are subject to clinical triage and provider availability.
@@ -582,19 +604,19 @@
             <div class="form-row">
               <div class="field">
                 <label for="specialty">Clinic or specialty *</label>
-                <select id="specialty" name="specialty" required>
+                <select id="specialty" name="specialty" aria-describedby="specialty-help" required>
                   <option value="">Select a department</option>
                   <option>Otorhinolaryngology (ENT)</option>
                   <option>Cardiology</option>
                   <option>General medicine</option>
                   <option>Preventive diagnostics</option>
                 </select>
-                <p class="form-help">Choose the department you want to visit.</p>
+                <p class="form-help" id="specialty-help">Choose the department you want to visit.</p>
               </div>
               <div class="field">
                 <label for="preferred-date">Preferred date *</label>
-                <input id="preferred-date" name="preferredDate" type="date" required>
-                <p class="form-help">Select a date that works for your schedule.</p>
+                <input id="preferred-date" name="preferredDate" type="date" aria-describedby="preferred-date-help" required>
+                <p class="form-help" id="preferred-date-help">Select a date that works for your schedule.</p>
               </div>
             </div>
             <div class="form-row">
@@ -604,8 +626,8 @@
               </div>
               <div class="field">
                 <label for="patient-phone">Phone number *</label>
-                <input id="patient-phone" name="phone" type="tel" autocomplete="tel" placeholder="(800) 555-0100" required>
-                <p class="form-help">Use a fictional number for this demonstration.</p>
+                <input id="patient-phone" name="phone" type="tel" autocomplete="tel" placeholder="(800) 555-0100" aria-describedby="patient-phone-help" required>
+                <p class="form-help" id="patient-phone-help">Use a fictional number for this demonstration.</p>
               </div>
             </div>
             <p class="notice">

@@ -1,105 +1,88 @@
 # Adaptlyx
 
-Adaptlyx is a Chrome extension prototype for ordinary web pages. Describe what would help, choose a quick profile, or adjust settings directly. The extension applies validated settings locally to the current page and saves preferences so they follow the user across sites.
+Adaptlyx is a Chrome extension prototype that helps people read and navigate ordinary web pages. Choose a Quick profile, adjust individual settings, or describe the changes you want in your own words. The included CityCare hospital demo shows how reading controls, Marathi translation, and guided form explanations work together.
 
-## Problem
+## Install from the Google Drive ZIP
 
-Websites often assume one reading level, language, and way of interacting. Small text, crowded layouts, and unfamiliar wording can make essential information difficult to use.
+1. Open the shared Google Drive link, download `Adaptlyx-extension.zip`, and extract it to a folder. On Windows, right-click the ZIP and choose **Extract All**.
+2. Open Google Chrome, enter `chrome://extensions` in the address bar, and turn on **Developer mode**.
+3. Click **Load unpacked**. Select the extracted folder that directly contains `manifest.json`. If extraction created an outer folder, open it and select the inner folder with the manifest.
+4. Click the puzzle-piece **Extensions** icon in Chrome, then pin **Adaptlyx** for easy access. Open or refresh an ordinary website before trying the popup.
+5. For the bundled demo, open [demo/hospital.html](demo/hospital.html) from the extracted folder in Chrome. If the extension does not appear on that local page, open Adaptlyx’s **Details** at `chrome://extensions`, enable **Allow access to file URLs**, and refresh the demo tab.
+6. To use Gemini features, open **Options** from the popup, save your own Google Gemini API key, and stay connected to the internet. Quick profiles that only change styling, manual styling controls, and the guide work without a Gemini key.
 
-## Solution
+The extension runs directly from the extracted folder. Keep that folder in place while the extension is installed. No build step or package installation is required.
 
-Adaptlyx turns a user's request into a small, strict settings object. Extension code—not the AI—changes page styles and eligible text nodes. Changes can be reversed with **Show original** or **Reset**.
+## Two-minute reviewer walkthrough
+
+1. Open the hospital demo, then open Adaptlyx and choose **Low vision**. Look for larger text and buttons, high contrast, and the **What changed** summary.
+2. Choose **Show original** to restore the page. The floating **Adapt page** control can reapply your settings when it is available.
+3. Choose **Guide me** on the demo page. Use **Next**, **Back**, or **Read aloud** to explore the form step by step. Use fictional data if you choose to try the local demo form.
+4. If a Gemini key is configured, choose **Marathi + simple** or type “Make the text bigger and show it in Marathi,” then click **Adapt this website**. Open a different site to see how saved styles apply while page-text translation waits for site permission.
+5. Use **Reset** to restore default settings. To clear translation permissions, use **Options → Sites allowed to send text → Forget all**.
+
+## Features
+
+### Reading controls and Quick profiles
+
+- **Large text**, **High contrast**, **Focus mode**, and **Simple language** are available directly from the popup. Focus mode emphasizes the main reading area and reduces visual distractions where the page structure allows it.
+- Presets and natural-language requests can also adjust button size, line spacing, and the font style.
+- **Page language** supports English, Hindi, and Marathi. Choose English with Simple language to simplify eligible English text.
+
+| Quick profile | What it applies |
+| --- | --- |
+| **Elderly** | Larger text and buttons, wider line spacing, and Focus mode. |
+| **Low vision** | Larger text and buttons with high contrast. |
+| **Dyslexia** | A dyslexia-friendly font setting, wider line spacing, and larger text. |
+| **Marathi + simple** | Marathi and simpler wording, with larger text and Focus mode. New text processing requires Gemini. |
+
+### Typed and spoken requests
+
+- Choose an example request or describe the changes you want. Gemini interprets the text and returns settings that the extension validates before applying them.
+- **Speak** supports English (India), Hindi (India), and Marathi (India). Voice input uses Chrome’s speech recognition and can fall back to a dedicated voice input page when required.
+- **What changed** lists active adaptations. **Show original** restores the original view without clearing saved preferences. **Reset** returns the preferences to defaults. The floating page control lets you switch between views when present.
+
+### Translation, consent, and reliability
+
+- Translation and simplification use batches of eligible visible text. Adaptlyx applies saved styles on a new page while waiting for permission to send that site’s text.
+- Applying translation or simplification from the popup allows the current site. On sites without permission, choose **Allow on this site** or **Not now** in the page notice. Permissions are per website origin and per individual file for local pages.
+- A local cache reuses translations for previously processed text. From **Options**, **Pre-warm demo** prepares translations after confirmation when the hospital demo is the active tab in a separate Chrome window. Select Hindi, Marathi, or Simple language first.
+- Preferences are saved in Chrome sync storage. Adaptlyx detects in-page URL changes and can reapply focus, scaling, and authorized translation on supported dynamic pages.
+- Each Gemini model request has a 20-second timeout. Eligible network errors and certain HTTP errors trigger a backup model. A primary-model rate limit causes a 10-minute cooldown. The popup stops waiting after 25 seconds, and local Quick profiles remain available if Gemini is down.
+
+### Guided form mode
+
+- **Guide me** finds an eligible visible form, highlights its current field, scrolls it into view, and shows its label, explanation, required status, and step count.
+- Use **Back**, **Next**, **Close**, or **Escape** to move through or exit the guide. The CityCare demo includes explanations for department, preferred date, patient name, and phone number in English, Hindi, and Marathi. Other eligible forms can use guidance based on their labels.
+- **Read aloud** uses browser speech synthesis when a matching voice is available. The reader enters values and decides whether to submit. The guide itself explains fields and leaves data entry and submission to the reader.
+
+## Privacy and storage
+
+- The extension sends typed requests and recognized voice transcripts to Gemini to generate settings. Chrome’s speech recognition handles microphone input.
+- The translation collector excludes form field values, passwords, editable regions, and hidden text. Visible text outside those controls may contain personal information, so allow translation only on pages you are comfortable sharing with Gemini.
+- The page URL helps key the local translation cache. Gemini receives eligible text plus translation instructions.
+- The Gemini API key, translation cache, and site permissions are stored locally. The service worker sends the key in the API request header and removes it from logged API error details. The ZIP contains no bundled API key.
+- The form on the hospital demo simulates submission locally. It leaves appointment information on the device.
 
 ## Architecture
 
 ```text
-                         +----------------------+
- Natural-language ----> | popup.js              |
- request / profile      | settings + controls   |
-                         +----------+-----------+
-                                    |
-                         NL_REQUEST / settings
-                                    v
-                         +----------------------+
-                         | background.js        |
-                         | validates requests   |
-                         | Gemini API calls     |
-                         +----+------------+----+
-                              |                |
-                    validated settings     Gemini API
-                              v                ^
-                   chrome.storage.sync         |
-                              |            background.js
-                              v                ^
- Website <------------ content.js + content.css |
-                              |                |
-                     eligible text --> site consent check
-                                               ^
-                                               |
-                              consentedOrigins in chrome.storage.local
-
- Options page --> API key in chrome.storage.local
- Voice input --> voice.html --> background message
-                           --> popup resumes request
+Typed or spoken request > Service worker > Gemini > Validated preferences
+Quick profile or toggle  > Saved preferences > Content script > Page styles
+Eligible page text      > Site consent > Service worker > Cache or Gemini
+Visible form            > Guide > Field highlight and optional read-aloud
 ```
 
-## Features
+Adaptlyx uses Chrome Manifest V3, vanilla JavaScript, HTML, CSS, Google Gemini, and browser speech APIs. [popup.js](popup.js) handles the controls, [content.js](content.js) adapts the page, [background.js](background.js) manages Gemini and local translation caching, and [guide.js](guide.js) runs the form tour.
 
-- Quick profiles for elderly users, low vision, dyslexia, and Marathi + simple language.
-- Natural-language requests interpreted by Gemini into validated settings.
-- Larger text, high contrast, larger buttons, line spacing, dyslexia-friendly styling, and focus mode.
-- Visible-text translation and simplification in batches, with a local translation cache.
-- Reversible **Show original** and **Reset** controls.
-- Optional voice input in English (India), Hindi (India), and Marathi (India), with a fallback page.
-- Preferences saved in `chrome.storage.sync`; the Gemini API key stays in `chrome.storage.local`.
+## Troubleshooting and limitations
 
-## Setup
-
-1. Use Google Chrome and open `chrome://extensions`.
-2. Enable **Developer mode**, choose **Load unpacked**, and select the folder containing `manifest.json`.
-3. Open Adaptlyx's **Options** page, enter your own Gemini API key, and select **Save**. The key is stored locally by the extension; do not put it in this repository.
-4. Open a website and click the Adaptlyx toolbar icon. Try a quick profile or describe a change.
-5. To use the local hospital demo, open `demo/hospital.html`. If Chrome blocks extension access to local files, enable **Allow access to file URLs** for Adaptlyx in the extension details.
-
-There is no build step or external runtime dependency. Reload the extension from `chrome://extensions` after changing its code.
-
-## Privacy approach and audit boundary
-
-- The content script selects visible text nodes under a fixed set of text elements. It skips form controls, option elements, contenteditable regions, and hidden text before creating translation batches. See `TRANSLATION_EXCLUDED_SELECTOR`, `isVisibleTextNode`, and `collectTranslationCandidates` in [content.js](./content.js).
-- Visible page text goes to Gemini only on sites you allow. Styling preferences still apply on new sites. Use **Options → Sites allowed to send text → Forget all** to clear permissions.
-- The translation message contains the selected text nodes and translation settings. The page URL is used only to make a local cache key; it is not included in the Gemini prompt. See the `TRANSLATE_BATCH` send in [content.js](./content.js) and `handleTranslationBatch` in [background.js](./background.js).
-- Input, password, select, and textarea values are not read by the translation collector. The extension does not serialize forms or send form submissions.
-- Natural-language requests—and voice transcripts after recognition—are also intentionally sent to Gemini so it can interpret the user's request. Do not include personal or medical details in those requests.
-- **Important limitation:** there is no reliable general-purpose personal-information detector. Text rendered visibly outside form controls could itself contain a name, address, or other personal information and may be selected for translation. Do not use translation on pages that display information you do not want sent to Gemini.
-- The API key is read from local extension storage and sent in the request header by the background service worker. It is not hardcoded or intentionally logged. HTTP error messages redact the key if it appears in the response.
-- Gemini returns settings or translation text only. The content script applies those values as styles or text-node replacements; it does not execute AI-generated code or HTML.
-- Voice recognition is provided by the browser's SpeechRecognition implementation. Microphone and network requirements, and speech-processing behavior, depend on the browser.
-
-Adaptlyx is an accessibility prototype, not a security or medical product. Treat translations as assistance and verify important medical, legal, or emergency information with its source.
-
-## Limitations
-
-- Gemini features require an API key and network access. Quick profiles and existing cached translations can be used without a new Gemini request.
-- Translation quality and recognition accuracy vary by page, language, and browser. Voice may be unavailable or require microphone permission.
-- Focus mode uses page structure and class/id name heuristics; some sites may need CSS adjustments.
-- Browser-protected pages and some sites with restrictive page architectures cannot be modified by extensions.
-- Current implementation targets Chrome Manifest V3; Firefox and Safari are not supported.
-
-## Future work
-
-- Add a server-side proxy option so users do not need to store an API key in the extension.
-- Add Firefox and Safari support.
-- Save and manage voice profiles.
-
-## Two-minute demo script
-
-| Time | Demo step and words |
+| If you see this | What to try |
 | --- | --- |
-| 0:00–0:15 | Open `demo/hospital.html`. Say: **“Every website assumes everyone reads the same way. This is what that can look like when a page is crowded and hard to read.”** |
-| 0:15–0:40 | Open Adaptlyx and choose **Marathi + simple**, or enter: **“I only understand Marathi and can't read small text.”** Click **Adapt this website**. Say: **“I describe the barrier in my own words; the AI returns settings, and the extension applies them.”** |
-| 0:40–0:55 | Point to **What changed** and the larger/translated page text. Say: **“The page changes without replacing its controls or sending form values.”** |
-| 0:55–1:15 | Click **Show original**, then use the floating **Adapt page** pill to restore the adaptation. Fill the demo form with dummy details and submit it. Say: **“I can reverse the changes, and the original demo form still works locally.”** |
-| 1:15–1:35 | Open a Wikipedia article in another tab. Show the saved styles and the translation notice. Say: **“The styles follow me across sites. I decide which sites can send text to Gemini.”** |
-| 1:35–2:00 | Return to the demo, use **Reset**, and close with: **“Describe your difficulty once, in your own language, and the web adapts to you. Adaptlyx is a prototype, and important information should always be checked with its source.”** |
+| Chrome cannot load the extension | Extract the ZIP first and select the folder that contains `manifest.json`. |
+| Settings saved but the page did not change | Reload Adaptlyx at `chrome://extensions`, then refresh the page. Enable file URL access for the local demo. |
+| The page stays in English | Check **Page language** or **Simple language**, site permission, and the Gemini API key in **Options**. |
+| Gemini is busy, over quota, or times out | Use a styling Quick profile or try again later. For diagnostics, inspect the extension’s service worker at `chrome://extensions`. |
+| Voice input or read-aloud is unavailable | Check Chrome’s microphone permission for voice input and the device’s installed voices for read-aloud. Type a request or read the guide text as an alternative. |
 
-One-line pitch: **“Every website is built for an average user. Adaptlyx lets anyone describe their difficulty once, in their own language, and the web adapts to them.”**
+Coverage varies on protected browser pages, embedded frames, shadow DOM content, and some dynamic sites. Adaptlyx targets Chrome and calls Gemini directly with the user’s local key. Translation quality varies by page and language. Check important medical, legal, or emergency wording against its original source.

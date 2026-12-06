@@ -1,5 +1,3 @@
-const apiKeyInput = document.getElementById("api-key");
-const confirmation = document.getElementById("confirmation");
 const prewarmButton = document.getElementById("prewarm-button");
 const prewarmStatus = document.getElementById("prewarm-status");
 const originList = document.getElementById("consented-origins");
@@ -39,6 +37,7 @@ forgetOrigins.addEventListener("click", async () => {
   }
 });
 
+<<<<<<< HEAD
 chrome.storage.local.get("geminiApiKey").then(({ geminiApiKey }) => {
   apiKeyInput.value = geminiApiKey || "";
 }).catch((error) => {
@@ -67,6 +66,8 @@ async function getPrewarmTarget() {
     .sort((left, right) => (right.lastAccessed || 0) - (left.lastAccessed || 0))[0];
 }
 
+=======
+>>>>>>> d4afabe8a26e1fa8c10118f3c71fee36aa1e38ad
 prewarmButton.addEventListener("click", async () => {
   prewarmButton.disabled = true;
   prewarmButton.textContent = "Pre-warming…";

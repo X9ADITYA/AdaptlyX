@@ -3,19 +3,20 @@
 }
 
 body {
-  width: 360px;
+  width: 392px;
+  max-width: 100vw;
   max-height: 600px;
   overflow-y: auto;
   margin: 0;
   padding: 8px;
   color: #202735;
-  background: #f3f4f9;
+  background: #eeedf9;
   font: 14px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 .popup {
-  padding: 18px;
-  border-radius: 14px;
+  padding: 14px;
+  border-radius: 16px;
   background: #fff;
   box-shadow: 0 8px 24px rgba(32, 39, 53, 0.1);
 }
@@ -24,7 +25,8 @@ body {
   display: flex;
   align-items: center;
   gap: 11px;
-  margin-bottom: 20px;
+  margin-bottom: 14px;
+  padding: 2px;
 }
 
 .logo-mark {
@@ -44,6 +46,29 @@ h1 {
   margin: 3px 0 0;
   color: #626b7a;
   font-size: 12px;
+}
+
+.options-link {
+  margin-left: auto;
+  padding: 6px 9px;
+  border: 1px solid #ddd8ee;
+  border-radius: 8px;
+  color: #4233a0;
+  font-size: 12px;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.options-link:hover {
+  background: #f3efff;
+}
+
+.request-panel {
+  margin-bottom: 13px;
+  padding: 11px;
+  border: 1px solid #e4def6;
+  border-radius: 12px;
+  background: #f7f5ff;
 }
 
 label {
@@ -69,8 +94,8 @@ select {
 }
 
 textarea {
-  min-height: 76px;
-  padding: 11px;
+  min-height: 58px;
+  padding: 8px 10px;
   resize: vertical;
 }
 
@@ -128,7 +153,6 @@ textarea {
 }
 
 .voice-status {
-  min-height: 14px;
   margin: 5px 0 0;
   color: #626b7a;
   font-size: 10px;
@@ -149,9 +173,10 @@ button {
 }
 
 button:focus-visible,
+a:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 3px solid rgba(79, 70, 229, 0.28);
+  outline: 2px solid #4338ca;
   outline-offset: 2px;
 }
 
@@ -161,10 +186,10 @@ select:focus-visible {
   justify-content: center;
   gap: 9px;
   width: 100%;
-  margin: 14px 0 18px;
+  margin: 9px 0 0;
   border: 0;
   border-radius: 9px;
-  background: #4F46E5;
+  background: #4836cd;
   color: #fff;
   font-weight: 700;
   transition: background-color 140ms ease, transform 140ms ease;
@@ -234,7 +259,7 @@ select:focus-visible {
 }
 
 .profiles {
-  margin-bottom: 17px;
+  margin-bottom: 10px;
 }
 
 .profiles h2,
@@ -258,7 +283,7 @@ select:focus-visible {
   padding: 7px 9px;
   border: 1px solid #e0e2eb;
   border-radius: 9px;
-  background: #fff;
+  background: #faf9fd;
   color: #303849;
   text-align: left;
   font-size: 12px;
@@ -282,10 +307,10 @@ select:focus-visible {
 }
 
 .quick-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 7px;
-  margin-bottom: 16px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 11px;
 }
 
 .chip {
@@ -306,7 +331,11 @@ select:focus-visible {
 }
 
 .changes {
-  margin: -2px 0 14px;
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border: 1px solid #e4def6;
+  border-radius: 9px;
+  background: #faf8ff;
 }
 
 #changes-section[hidden] {
@@ -344,10 +373,21 @@ select {
   padding: 8px 10px;
 }
 
+.language-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+
+.language-row label {
+  margin: 0;
+}
+
 .secondary-actions {
   display: flex;
   gap: 9px;
-  margin-top: 17px;
+  margin-top: 9px;
 }
 
 .secondary-button {
@@ -365,11 +405,14 @@ select {
 }
 
 .status {
-  min-height: 17px;
   margin: 9px 0 0;
   color: #4F46E5;
   font-size: 11px;
   overflow-wrap: anywhere;
+}
+
+.status:empty {
+  margin: 0;
 }
 
 .privacy-note {
@@ -379,4 +422,24 @@ select {
   color: #505b6e;
   font-size: 11px;
   line-height: 1.45;
+}
+
+@media (max-width: 340px) {
+  .voice-controls {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .voice-controls label {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary-button {
+    transition: none;
+  }
+
+  .primary-button.is-loading .button-spinner {
+    animation: none;
+  }
 }
