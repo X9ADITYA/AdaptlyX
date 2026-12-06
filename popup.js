@@ -40,14 +40,184 @@ const changesSection = document.getElementById("changes-section");
 const changesList = document.getElementById("changes-list");
 const adaptSummary = document.getElementById("adapt-summary");
 const adaptButton = document.getElementById("adapt-button");
+const adaptButtonLabel = adaptButton.querySelector(".button-label");
+const requestInput = document.getElementById("request");
+const micButton = document.getElementById("mic-button");
+const micLabel = document.getElementById("mic-label");
+const voiceLanguage = document.getElementById("voice-language");
+const voiceStatus = document.getElementById("voice-status");
+let adaptSuccessTimer = 0;
+let voiceRecognition = null;
+let voiceTranscript = "";
+let voiceRecognitionFailed = false;
+let voiceFallbackRequested = false;
 
 function showStatus(message) {
   status.textContent = message;
 }
 
+function showVoiceStatus(message) {
+  voiceStatus.textContent = message;
+}
+
+function setVoiceButtonState(listening) {
+  micButton.classList.toggle("is-listening", listening);
+  micLabel.textContent = listening ? "Stop" : "Speak";
+  micButton.title = listening ? "Stop voice input" : "Start voice input";
+  micButton.setAttribute("aria-label", micButton.title);
+  micButton.setAttribute("aria-pressed", String(listening));
+}
+
+function voiceErrorMessage(error) {
+  if (error === "not-allowed" || error === "permission-denied") {
+    return "Microphone access was blocked. Allow microphone access in Chrome settings, then try again.";
+  }
+  if (error === "audio-capture") {
+    return "No microphone was found. Connect a microphone or type your request.";
+  }
+  if (error === "no-speech") {
+    return "No speech was detected. Try again or type your request.";
+  }
+  if (error === "network") {
+    return "Voice recognition needs a network connection. You can type your request instead.";
+  }
+  if (error === "language-not-supported") {
+    return "That voice language is unavailable here. Choose another language or type your request.";
+  }
+  return "Voice input could not start. You can type your request instead.";
+}
+
+async function openVoiceFallback() {
+  setVoiceButtonState(false);
+  showVoiceStatus("Opening the voice input page…");
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (activeTab && activeTab.id !== undefined) {
+      await chrome.storage.session.set({ voiceReturnTabId: activeTab.id });
+    } else {
+      await chrome.storage.session.remove("voiceReturnTabId");
+    }
+    const url = `${chrome.runtime.getURL("voice.html")}?lang=${encodeURIComponent(voiceLanguage.value)}`;
+    await chrome.tabs.create({ url });
+  } catch (error) {
+    showVoiceStatus(`Voice input could not open: ${error.message}. You can type your request instead.`);
+  }
+}
+
+function startVoiceRecognition() {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    void openVoiceFallback();
+    return;
+  }
+
+  let recognition;
+  try {
+    recognition = new SpeechRecognition();
+  } catch {
+    void openVoiceFallback();
+    return;
+  }
+
+  voiceRecognition = recognition;
+  voiceTranscript = "";
+  voiceRecognitionFailed = false;
+  voiceFallbackRequested = false;
+  recognition.lang = voiceLanguage.value;
+  recognition.interimResults = true;
+  recognition.continuous = false;
+
+  recognition.onstart = () => {
+    setVoiceButtonState(true);
+    showVoiceStatus("Listening… Speak your request.");
+  };
+  recognition.onresult = (event) => {
+    voiceTranscript = Array.from(event.results)
+      .map((result) => result[0].transcript)
+      .join(" ")
+      .trim();
+    requestInput.value = voiceTranscript;
+  };
+  recognition.onerror = (event) => {
+    voiceRecognitionFailed = true;
+    const error = event.error || "unknown";
+    if (error === "service-not-allowed" || error === "not-supported") {
+      voiceFallbackRequested = true;
+      void openVoiceFallback();
+      return;
+    }
+    showVoiceStatus(voiceErrorMessage(error));
+  };
+  recognition.onend = () => {
+    const transcript = voiceTranscript.trim();
+    voiceRecognition = null;
+    setVoiceButtonState(false);
+    if (voiceFallbackRequested || voiceRecognitionFailed) {
+      return;
+    }
+    if (!transcript) {
+      showVoiceStatus("No speech was detected. Try again or type your request.");
+      return;
+    }
+    requestInput.value = transcript;
+    showVoiceStatus("Voice request captured.");
+    void adaptFromDescription();
+  };
+
+  try {
+    recognition.start();
+  } catch (error) {
+    voiceRecognition = null;
+    setVoiceButtonState(false);
+    if (error.name === "NotSupportedError") {
+      void openVoiceFallback();
+    } else {
+      showVoiceStatus(voiceErrorMessage(error.name === "NotAllowedError" ? "not-allowed" : "unknown"));
+    }
+  }
+}
+
+async function restorePendingVoiceTranscript() {
+  try {
+    const stored = await chrome.storage.session.get("pendingVoiceTranscript");
+    const transcript = typeof stored.pendingVoiceTranscript === "string"
+      ? stored.pendingVoiceTranscript.trim()
+      : "";
+    if (!transcript) {
+      return;
+    }
+
+    requestInput.value = transcript;
+    await chrome.storage.session.remove(["pendingVoiceTranscript", "voiceReturnTabId"]);
+    await settingsReady;
+    showVoiceStatus("Voice request captured.");
+    await adaptFromDescription();
+  } catch (error) {
+    showVoiceStatus(`Could not restore the voice request: ${error.message}`);
+  }
+}
+
 function clearAdaptSummary() {
   adaptSummary.textContent = "";
   adaptSummary.hidden = true;
+}
+
+function setAdaptButtonState(state) {
+  clearTimeout(adaptSuccessTimer);
+  adaptButton.classList.remove("is-loading", "is-success");
+  adaptButton.disabled = state === "loading";
+  adaptButton.setAttribute("aria-busy", String(state === "loading"));
+
+  if (state === "loading") {
+    adaptButton.classList.add("is-loading");
+    adaptButtonLabel.textContent = "Adapting…";
+  } else if (state === "success") {
+    adaptButton.classList.add("is-success");
+    adaptButtonLabel.textContent = "Adapted ✓";
+    adaptSuccessTimer = setTimeout(() => setAdaptButtonState("idle"), 1600);
+  } else {
+    adaptButtonLabel.textContent = "Adapt this website";
+  }
 }
 
 function describeSettings(value) {
@@ -170,16 +340,16 @@ async function restoreDefaults() {
 }
 
 async function adaptFromDescription() {
-  const userText = document.getElementById("request").value.trim();
+  const userText = requestInput.value.trim();
   if (!userText) {
     showStatus("Describe what you would like changed first.");
     return;
   }
 
   clearAdaptSummary();
-  adaptButton.disabled = true;
-  adaptButton.textContent = "Adapting…";
+  setAdaptButtonState("loading");
   showStatus("Sending your request to Gemini…");
+  let succeeded = false;
 
   try {
     const response = await chrome.runtime.sendMessage({
@@ -212,16 +382,31 @@ async function adaptFromDescription() {
       showStatus(response.fallbackNotice
         ? `Adapted using the fallback model. ${response.fallbackNotice}`
         : "Adapted and saved.");
+      succeeded = true;
     } catch (error) {
       showStatus(`Settings saved, but could not be applied to this page: ${error.message}`);
     }
   } catch (error) {
     showStatus(`Couldn't contact Adaptlyx: ${error.message}. Quick profiles still work.`);
   } finally {
-    adaptButton.disabled = false;
-    adaptButton.textContent = "Adapt this website";
+    setAdaptButtonState(succeeded ? "success" : "idle");
   }
 }
+
+document.querySelectorAll(".example-chip").forEach((button) => {
+  button.addEventListener("click", () => {
+    document.getElementById("request").value = button.dataset.example;
+    document.getElementById("request").focus();
+    clearAdaptSummary();
+    showStatus("");
+    showVoiceStatus("");
+    if (!adaptButton.disabled) {
+      setAdaptButtonState("idle");
+    }
+  });
+});
+
+requestInput.addEventListener("input", () => showVoiceStatus(""));
 
 document.querySelectorAll(".chip").forEach((button) => {
   button.addEventListener("click", async () => {
@@ -281,7 +466,16 @@ document.getElementById("reset-button").addEventListener("click", async () => {
 
 adaptButton.addEventListener("click", adaptFromDescription);
 
-chrome.storage.sync.get("settings").then(({ settings: savedSettings }) => {
+micButton.addEventListener("click", () => {
+  if (voiceRecognition) {
+    voiceRecognition.stop();
+    showVoiceStatus("Finishing voice capture…");
+    return;
+  }
+  startVoiceRecognition();
+});
+
+const settingsReady = chrome.storage.sync.get("settings").then(({ settings: savedSettings }) => {
   if (savedSettings) {
     settings = { ...DEFAULT_SETTINGS, ...savedSettings };
   }
@@ -290,3 +484,5 @@ chrome.storage.sync.get("settings").then(({ settings: savedSettings }) => {
 }).catch((error) => {
   showStatus(`Could not load settings: ${error.message}`);
 });
+
+void restorePendingVoiceTranscript();

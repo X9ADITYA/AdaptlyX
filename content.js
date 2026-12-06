@@ -18,6 +18,14 @@ const TRANSLATABLE_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,label,button,a,td,th,span"
 const TRANSLATION_EXCLUDED_SELECTOR = "script,style,noscript,template,input,textarea,select,option,svg,[contenteditable]";
 const MAX_TRANSLATIONS_PER_PAGE = 120;
 const TRANSLATION_BATCH_SIZE = 40;
+const FOCUS_HIDE_KEYWORDS = [
+  "ad", "advert", "banner", "announcement", "promo", "popup", "modal",
+  "newsletter", "cookie", "sidebar", "widget", "social", "share", "sticky-footer"
+];
+const FOCUS_PROTECTED_SELECTOR = [
+  "main", "article", "[role='main']", "header", "[role='banner']",
+  "nav", "[role='navigation']", "form", "input", "select", "textarea"
+].join(",");
 
 const ADAPTLYX_CSS = `
 html.adaptlyx-high-contrast {
@@ -74,14 +82,39 @@ html.adaptlyx-dyslexia-font body *:not(img):not(video) {
 html.adaptlyx-scaled-text body {
   overflow-wrap: anywhere !important;
 }
+
+html.adaptlyx-focus-mode body .adaptlyx-focus-main {
+  display: block !important;
+  width: calc(100% - 32px) !important;
+  max-width: 800px !important;
+  margin-left: auto !important;
+  margin-right: auto !important;
+}
+
+html.adaptlyx-focus-mode body .adaptlyx-focus-layout {
+  display: block !important;
+}
+
+html.adaptlyx-focus-mode body .adaptlyx-focus-muted {
+  opacity: 0.28 !important;
+  transition: opacity 180ms ease !important;
+}
+
+html.adaptlyx-focus-mode body .adaptlyx-focus-hidden {
+  display: none !important;
+}
 `;
 
 const ORIGINAL_INLINE_STYLES = new WeakMap();
 const ORIGINAL_ROOT_VARIABLES = new Map();
 const BASE_CLASSES = new Set(
-  ["adaptlyx-high-contrast", "adaptlyx-large-buttons", "adaptlyx-line-spacing", "adaptlyx-dyslexia-font", "adaptlyx-scaled-text"]
+  ["adaptlyx-high-contrast", "adaptlyx-large-buttons", "adaptlyx-line-spacing", "adaptlyx-dyslexia-font", "adaptlyx-scaled-text", "adaptlyx-focus-mode"]
     .filter((name) => document.documentElement.classList.contains(name))
 );
+const focusMainElements = new Set();
+const focusLayoutElements = new Set();
+const focusMutedElements = new Set();
+const focusHiddenElements = new Set();
 
 let settings = { ...DEFAULT_SETTINGS };
 let isAdapted = false;
@@ -366,6 +399,112 @@ function stopFontObserver() {
   pendingMutationRoots.clear();
 }
 
+function addFocusClass(element, className, trackedElements) {
+  if (!element.classList.contains(className)) {
+    element.classList.add(className);
+    trackedElements.add(element);
+  }
+}
+
+function clearTrackedFocusClasses(className, trackedElements) {
+  trackedElements.forEach((element) => {
+    if (element.isConnected) {
+      element.classList.remove(className);
+    }
+  });
+  trackedElements.clear();
+}
+
+function clearFocusMode() {
+  clearTrackedFocusClasses("adaptlyx-focus-main", focusMainElements);
+  clearTrackedFocusClasses("adaptlyx-focus-layout", focusLayoutElements);
+  clearTrackedFocusClasses("adaptlyx-focus-muted", focusMutedElements);
+  clearTrackedFocusClasses("adaptlyx-focus-hidden", focusHiddenElements);
+}
+
+function isFocusVisible(element) {
+  const style = getComputedStyle(element);
+  const bounds = element.getBoundingClientRect();
+  return style.display !== "none"
+    && style.visibility !== "hidden"
+    && bounds.width > 0
+    && bounds.height > 0;
+}
+
+function findFocusMain() {
+  const semanticMain = document.querySelectorAll("main,[role='main'],article");
+  for (const element of semanticMain) {
+    if (isFocusVisible(element)) {
+      return element;
+    }
+  }
+
+  let largestTextBlock = null;
+  let largestTextLength = 0;
+  document.querySelectorAll("body section,body div").forEach((element) => {
+    if (element.closest("#adaptlyx-control") || !isFocusVisible(element)) {
+      return;
+    }
+    const textLength = (element.innerText || "").trim().length;
+    if (textLength > largestTextLength) {
+      largestTextBlock = element;
+      largestTextLength = textLength;
+    }
+  });
+  return largestTextBlock;
+}
+
+function isFocusProtected(element, mainElement) {
+  return element.matches(FOCUS_PROTECTED_SELECTOR)
+    || Boolean(element.closest("form,header,[role='banner'],nav,[role='navigation']"))
+    || Boolean(element.querySelector("form"))
+    || element === mainElement
+    || Boolean(mainElement && element.contains(mainElement))
+    || element === controlHost
+    || Boolean(controlHost && element.contains(controlHost));
+}
+
+function hasFocusHideKeyword(element) {
+  const rawNames = `${element.id} ${element.getAttribute("class") || ""}`
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase();
+  const nameParts = rawNames.split(/[^a-z0-9]+/).filter(Boolean);
+  return nameParts.some((part) => FOCUS_HIDE_KEYWORDS.some((keyword) =>
+    keyword === "ad" ? part === "ad" || part === "ads" : part === keyword || part.startsWith(keyword)
+  ));
+}
+
+function configureFocusMode() {
+  clearFocusMode();
+  const mainElement = findFocusMain();
+  if (!mainElement) {
+    return;
+  }
+
+  addFocusClass(mainElement, "adaptlyx-focus-main", focusMainElements);
+  const layout = mainElement.parentElement;
+  if (layout && layout !== document.body && layout !== document.documentElement) {
+    addFocusClass(layout, "adaptlyx-focus-layout", focusLayoutElements);
+  }
+
+  let current = mainElement;
+  while (current.parentElement && current.parentElement !== document.documentElement) {
+    const parent = current.parentElement;
+    Array.from(parent.children).forEach((sibling) => {
+      if (sibling !== current && !isFocusProtected(sibling, mainElement)) {
+        addFocusClass(sibling, "adaptlyx-focus-muted", focusMutedElements);
+      }
+    });
+    current = parent;
+  }
+
+  document.querySelectorAll("body [id],body [class]").forEach((element) => {
+    if (hasFocusHideKeyword(element) && !isFocusProtected(element, mainElement)) {
+      addFocusClass(element, "adaptlyx-focus-hidden", focusHiddenElements);
+    }
+  });
+}
+
 function setAdaptedClasses() {
   const root = document.documentElement;
   const classes = {
@@ -373,7 +512,8 @@ function setAdaptedClasses() {
     "adaptlyx-large-buttons": settings.largeButtons,
     "adaptlyx-line-spacing": settings.lineSpacing !== 1,
     "adaptlyx-dyslexia-font": settings.dyslexiaFont,
-    "adaptlyx-scaled-text": settings.fontScale !== 1
+    "adaptlyx-scaled-text": settings.fontScale !== 1,
+    "adaptlyx-focus-mode": settings.focusMode
   };
 
   Object.entries(classes).forEach(([name, enabled]) => {
@@ -399,7 +539,7 @@ function updateControlLabel() {
 
   controlButton.textContent = isAdapted
     ? "Adapted ✓ · Show original"
-    : "Original · Adapt page";
+    : "Adapt page";
   controlButton.setAttribute("aria-pressed", String(isAdapted));
 }
 
@@ -800,8 +940,9 @@ function showOriginal(keepControl) {
     adaptationStyle.remove();
   }
   adaptationStyle = null;
+  clearFocusMode();
 
-  ["adaptlyx-high-contrast", "adaptlyx-large-buttons", "adaptlyx-line-spacing", "adaptlyx-dyslexia-font", "adaptlyx-scaled-text"]
+  ["adaptlyx-high-contrast", "adaptlyx-large-buttons", "adaptlyx-line-spacing", "adaptlyx-dyslexia-font", "adaptlyx-scaled-text", "adaptlyx-focus-mode"]
     .forEach((name) => {
       if (BASE_CLASSES.has(name)) {
         document.documentElement.classList.add(name);
@@ -827,6 +968,11 @@ function applySettings(input) {
   isAdapted = true;
   ensureAdaptationStyle();
   setAdaptedClasses();
+  if (settings.focusMode) {
+    configureFocusMode();
+  } else {
+    clearFocusMode();
+  }
   if (settings.fontScale !== 1) {
     queueFullFontScaling();
     startFontObserver();
@@ -875,13 +1021,13 @@ function createFloatingControl() {
   controlButton.style.cssText = [
     "all: initial",
     "display: block",
-    "padding: 11px 16px",
+    "padding: 8px 12px",
     "border: 0",
     "border-radius: 999px",
     "background: #4038c9",
     "color: #fff",
     "box-shadow: 0 3px 14px rgba(0,0,0,.28)",
-    "font: 600 14px/1.2 Arial, sans-serif",
+    "font: 600 12px/1.2 Arial, sans-serif",
     "cursor: pointer",
     "white-space: nowrap"
   ].join(";");

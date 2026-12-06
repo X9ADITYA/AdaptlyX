@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
 const ALLOWED_LANGUAGES = ["English", "Hindi", "Marathi"];
 const MAX_TRANSLATION_BATCH_SIZE = 40;
 const TRANSLATION_CACHE_PREFIX = "adaptlyx-translation-";
+const PENDING_VOICE_TRANSCRIPT_KEY = "pendingVoiceTranscript";
 const SETTINGS_SCHEMA = {
   type: "OBJECT",
   properties: {
@@ -429,14 +430,58 @@ async function handleNaturalLanguageRequest(message) {
   };
 }
 
+async function handleVoiceTranscript(message) {
+  const transcript = typeof message.transcript === "string" ? message.transcript.trim() : "";
+  if (!transcript) {
+    throw new AdaptlyxRequestError("EMPTY_TRANSCRIPT", "No speech was captured. Try again or type your request.");
+  }
+  if (transcript.length > 1200) {
+    throw new AdaptlyxRequestError("TRANSCRIPT_TOO_LONG", "The voice request is too long. Please try a shorter request.");
+  }
+
+  let returnTabId;
+  try {
+    const stored = await chrome.storage.session.get("voiceReturnTabId");
+    returnTabId = Number.isInteger(stored.voiceReturnTabId)
+      ? stored.voiceReturnTabId
+      : undefined;
+    await chrome.storage.session.set({
+      [PENDING_VOICE_TRANSCRIPT_KEY]: transcript
+    });
+    await chrome.storage.session.remove("voiceReturnTabId");
+  } catch {
+    throw new AdaptlyxRequestError("VOICE_STORAGE_ERROR", "Could not pass the voice request back to Adaptlyx.");
+  }
+
+  let responseMessage = "Voice request received. Open the page you want to adapt, then reopen Adaptlyx.";
+  if (returnTabId !== undefined) {
+    try {
+      await chrome.tabs.update(returnTabId, { active: true });
+      responseMessage = "Voice request received. Return to your page and reopen Adaptlyx to continue.";
+    } catch (error) {
+      responseMessage = `Voice request saved, but couldn't return to the original tab: ${error.message}. Reopen Adaptlyx on the page you want to adapt.`;
+    }
+  }
+
+  return {
+    success: true,
+    message: responseMessage
+  };
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || (message.type !== "NL_REQUEST" && message.type !== "TRANSLATE_BATCH")) {
+  if (!message || !["NL_REQUEST", "TRANSLATE_BATCH", "VOICE_TRANSCRIPT"].includes(message.type)) {
     return;
   }
 
-  const request = message.type === "NL_REQUEST"
-    ? handleNaturalLanguageRequest(message)
-    : handleTranslationBatch(message);
+  let request;
+  if (message.type === "NL_REQUEST") {
+    request = handleNaturalLanguageRequest(message);
+  } else if (message.type === "TRANSLATE_BATCH") {
+    request = handleTranslationBatch(message);
+  } else {
+    request = handleVoiceTranscript(message);
+  }
 
   request
     .then(sendResponse)
