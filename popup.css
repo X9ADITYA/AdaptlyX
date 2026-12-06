@@ -84,6 +84,11 @@ button {
   font-weight: 700;
 }
 
+.primary-button:disabled {
+  cursor: wait;
+  opacity: 0.75;
+}
+
 .profiles {
   margin-bottom: 14px;
 }
@@ -161,6 +166,17 @@ button {
   line-height: 1.4;
 }
 
+.adapt-summary {
+  margin: -5px 0 12px;
+  color: #3f5264;
+  font-size: 12px;
+  line-height: 17px;
+}
+
+#adapt-summary[hidden] {
+  display: none;
+}
+
 select {
   padding: 8px;
 }
@@ -184,4 +200,5 @@ select {
   margin: 8px 0 0;
   color: #4b49c8;
   font-size: 12px;
+  overflow-wrap: anywhere;
 }

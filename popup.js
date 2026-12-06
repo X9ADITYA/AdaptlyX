@@ -38,9 +38,48 @@ let settings = { ...DEFAULT_SETTINGS };
 const status = document.getElementById("status");
 const changesSection = document.getElementById("changes-section");
 const changesList = document.getElementById("changes-list");
+const adaptSummary = document.getElementById("adapt-summary");
+const adaptButton = document.getElementById("adapt-button");
 
 function showStatus(message) {
   status.textContent = message;
+}
+
+function clearAdaptSummary() {
+  adaptSummary.textContent = "";
+  adaptSummary.hidden = true;
+}
+
+function describeSettings(value) {
+  const changes = [];
+  if (value.fontScale > 1) {
+    changes.push(`text size to ${Math.round(value.fontScale * 100)}%`);
+  }
+  if (value.highContrast) {
+    changes.push("high contrast");
+  }
+  if (value.largeButtons) {
+    changes.push("larger buttons");
+  }
+  if (value.lineSpacing > 1) {
+    changes.push(`line spacing to ${Math.round(value.lineSpacing * 100)}%`);
+  }
+  if (value.dyslexiaFont) {
+    changes.push("a dyslexia-friendly font");
+  }
+  if (value.focusMode) {
+    changes.push("focus mode");
+  }
+  if (value.language !== DEFAULT_SETTINGS.language) {
+    changes.push(`${value.language} language`);
+  }
+  if (value.simplifyText) {
+    changes.push("simpler wording");
+  }
+
+  return changes.length
+    ? `Your preferences now include ${changes.join(", ")}.`
+    : "Your current settings already match that request.";
 }
 
 async function saveAndApplySettings() {
@@ -124,13 +163,69 @@ function updateWhatChanged() {
 }
 
 async function restoreDefaults() {
+  clearAdaptSummary();
   settings = { ...DEFAULT_SETTINGS };
   updateControls();
   await saveAndApplySettings();
 }
 
+async function adaptFromDescription() {
+  const userText = document.getElementById("request").value.trim();
+  if (!userText) {
+    showStatus("Describe what you would like changed first.");
+    return;
+  }
+
+  clearAdaptSummary();
+  adaptButton.disabled = true;
+  adaptButton.textContent = "Adapting…";
+  showStatus("Sending your request to Gemini…");
+
+  try {
+    const response = await chrome.runtime.sendMessage({
+      type: "NL_REQUEST",
+      userText,
+      currentSettings: settings
+    });
+
+    if (!response || !response.success || !response.settings) {
+      const errorMessage = response && response.message
+        ? response.message
+        : "Adaptlyx could not complete this request.";
+      showStatus(`${errorMessage} Quick profiles still work.`);
+      return;
+    }
+
+    settings = { ...DEFAULT_SETTINGS, ...response.settings };
+    updateControls();
+    adaptSummary.textContent = describeSettings(settings);
+    adaptSummary.hidden = false;
+
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab && tab.id !== undefined) {
+        await chrome.tabs.sendMessage(tab.id, {
+          type: "APPLY_SETTINGS",
+          settings
+        });
+      }
+      showStatus(response.fallbackNotice
+        ? `Adapted using the fallback model. ${response.fallbackNotice}`
+        : "Adapted and saved.");
+    } catch (error) {
+      showStatus(`Settings saved, but could not be applied to this page: ${error.message}`);
+    }
+  } catch (error) {
+    showStatus(`Couldn't contact Adaptlyx: ${error.message}. Quick profiles still work.`);
+  } finally {
+    adaptButton.disabled = false;
+    adaptButton.textContent = "Adapt this website";
+  }
+}
+
 document.querySelectorAll(".chip").forEach((button) => {
   button.addEventListener("click", async () => {
+    clearAdaptSummary();
     const setting = button.dataset.setting;
     const enabled = button.getAttribute("aria-pressed") !== "true";
 
@@ -146,6 +241,7 @@ document.querySelectorAll(".chip").forEach((button) => {
 });
 
 document.getElementById("language").addEventListener("change", async (event) => {
+  clearAdaptSummary();
   settings.language = event.target.value;
   updateWhatChanged();
   await saveAndApplySettings();
@@ -153,6 +249,7 @@ document.getElementById("language").addEventListener("change", async (event) => 
 
 document.querySelectorAll(".profile-button").forEach((button) => {
   button.addEventListener("click", async () => {
+    clearAdaptSummary();
     const profile = QUICK_PROFILES[button.dataset.profile];
     if (!profile) {
       showStatus("This quick profile is not available.");
@@ -166,6 +263,7 @@ document.querySelectorAll(".profile-button").forEach((button) => {
 });
 
 document.getElementById("original-button").addEventListener("click", async () => {
+  clearAdaptSummary();
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (tab && tab.id !== undefined) {
@@ -180,6 +278,8 @@ document.getElementById("original-button").addEventListener("click", async () =>
 document.getElementById("reset-button").addEventListener("click", async () => {
   await restoreDefaults();
 });
+
+adaptButton.addEventListener("click", adaptFromDescription);
 
 chrome.storage.sync.get("settings").then(({ settings: savedSettings }) => {
   if (savedSettings) {

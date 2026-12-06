@@ -38,6 +38,22 @@
         font: inherit;
         cursor: pointer;
       }
+
+      button:disabled {
+        cursor: wait;
+        opacity: 0.7;
+      }
+
+      .prewarm {
+        margin-top: 28px;
+        padding-top: 18px;
+        border-top: 1px solid #d8dce4;
+      }
+
+      .prewarm p {
+        color: #626b7a;
+        font-size: 14px;
+      }
     </style>
   </head>
   <body>
@@ -46,6 +62,13 @@
     <input id="api-key" type="password" autocomplete="off" spellcheck="false">
     <button id="save-button" type="button">Save</button>
     <p id="confirmation" role="status" aria-live="polite"></p>
+
+    <section class="prewarm" aria-labelledby="prewarm-title">
+      <h2 id="prewarm-title">Demo translation cache</h2>
+      <p>Open the demo page in another tab and select a language or Simple language profile first.</p>
+      <button id="prewarm-button" type="button">Pre-warm demo</button>
+      <p id="prewarm-status" role="status" aria-live="polite"></p>
+    </section>
     <script src="options.js"></script>
   </body>
 </html>

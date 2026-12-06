@@ -14,6 +14,10 @@ const TEXT_SELECTOR = [
   "h1", "h2", "h3", "h4", "h5", "h6",
   "button", "input", "select", "textarea"
 ].join(",");
+const TRANSLATABLE_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,label,button,a,td,th,span";
+const TRANSLATION_EXCLUDED_SELECTOR = "script,style,noscript,template,input,textarea,select,option,svg,[contenteditable]";
+const MAX_TRANSLATIONS_PER_PAGE = 120;
+const TRANSLATION_BATCH_SIZE = 40;
 
 const ADAPTLYX_CSS = `
 html.adaptlyx-high-contrast {
@@ -95,6 +99,22 @@ let scalingPendingRoots = [];
 let adaptationStyle = null;
 let controlHost = null;
 let controlButton = null;
+let translationIndicator = null;
+const ORIGINAL_TEXT_NODES = new Map();
+const TRANSLATED_TEXT_NODES = new Map();
+let processedTextNodes = new WeakSet();
+const pendingTextNodes = new Set();
+const pendingTranslationRoots = new Set();
+let translationObserver = null;
+let translationObserverTimer = 0;
+let translationIndicatorTimer = 0;
+let translationGeneration = 0;
+let translationSignature = "";
+let translatedForSignature = 0;
+let translationActive = false;
+let isApplying = false;
+let translationQueue = Promise.resolve({ success: true, translated: 0 });
+let activeTranslationRun = translationQueue;
 
 function normalizeSettings(input) {
   const next = { ...DEFAULT_SETTINGS, ...(input || {}) };
@@ -383,8 +403,387 @@ function updateControlLabel() {
   controlButton.setAttribute("aria-pressed", String(isAdapted));
 }
 
+function showTranslationIndicator(message, temporary) {
+  if (!translationIndicator) {
+    return;
+  }
+
+  clearTimeout(translationIndicatorTimer);
+  translationIndicator.textContent = message;
+  translationIndicator.style.display = message ? "block" : "none";
+  if (message && temporary) {
+    translationIndicatorTimer = setTimeout(() => {
+      if (translationIndicator && translationIndicator.textContent === message) {
+        translationIndicator.textContent = "";
+        translationIndicator.style.display = "none";
+      }
+    }, 7000);
+  }
+}
+
+function isVisibleTextNode(node, visibilityCache) {
+  const parent = node.parentElement;
+  if (!parent || parent.closest(TRANSLATION_EXCLUDED_SELECTOR)) {
+    return null;
+  }
+
+  const element = parent.closest(TRANSLATABLE_SELECTOR);
+  if (!element || element.closest("[hidden], [aria-hidden='true'], [inert]")) {
+    return null;
+  }
+
+  let visible = visibilityCache.get(element);
+  if (visible === undefined) {
+    visible = element.isConnected && element.getClientRects().length > 0;
+    for (let current = element; visible && current; current = current.parentElement) {
+      const style = getComputedStyle(current);
+      visible = style.display !== "none"
+        && style.visibility !== "hidden"
+        && style.visibility !== "collapse"
+        && Number.parseFloat(style.opacity) !== 0;
+      if (current === document.body) {
+        break;
+      }
+    }
+    visibilityCache.set(element, visible);
+  }
+  if (!visible) {
+    return null;
+  }
+
+  const source = ORIGINAL_TEXT_NODES.has(node)
+    ? ORIGINAL_TEXT_NODES.get(node)
+    : node.nodeValue;
+  if (!source || source.trim().length < 3) {
+    return null;
+  }
+
+  const rect = element.getBoundingClientRect();
+  return {
+    node,
+    source,
+    inViewport: rect.bottom > 0
+      && rect.right > 0
+      && rect.top < window.innerHeight
+      && rect.left < window.innerWidth
+  };
+}
+
+function collectTranslationCandidates(roots) {
+  const viewportCandidates = [];
+  const offscreenCandidates = [];
+  const visited = new Set();
+  const visibilityCache = new Map();
+
+  roots.forEach((root) => {
+    if (!root) {
+      return;
+    }
+    if (root.nodeType === Node.TEXT_NODE) {
+      const candidate = isVisibleTextNode(root, visibilityCache);
+      if (candidate && !visited.has(root) && !processedTextNodes.has(root) && !pendingTextNodes.has(root)) {
+        visited.add(root);
+        (candidate.inViewport ? viewportCandidates : offscreenCandidates).push(candidate);
+      }
+      return;
+    }
+    if (root.nodeType !== Node.ELEMENT_NODE) {
+      return;
+    }
+
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (visited.has(node) || processedTextNodes.has(node) || pendingTextNodes.has(node)) {
+        continue;
+      }
+      const candidate = isVisibleTextNode(node, visibilityCache);
+      if (!candidate) {
+        continue;
+      }
+      visited.add(node);
+      const target = candidate.inViewport ? viewportCandidates : offscreenCandidates;
+      if (target.length < MAX_TRANSLATIONS_PER_PAGE) {
+        target.push(candidate);
+      }
+    }
+  });
+
+  const available = Math.max(
+    0,
+    MAX_TRANSLATIONS_PER_PAGE - translatedForSignature - pendingTextNodes.size
+  );
+  return viewportCandidates.concat(offscreenCandidates).slice(0, available);
+}
+
+function writeTranslatedNodes(updates) {
+  isApplying = true;
+  try {
+    updates.forEach(({ node, original, translated, signature }) => {
+      if (!ORIGINAL_TEXT_NODES.has(node)) {
+        ORIGINAL_TEXT_NODES.set(node, original);
+      }
+      TRANSLATED_TEXT_NODES.set(node, { signature, text: translated });
+      node.nodeValue = translated;
+      if (!processedTextNodes.has(node)) {
+        translatedForSignature += 1;
+      }
+      processedTextNodes.add(node);
+    });
+  } finally {
+    if (translationObserver) {
+      translationObserver.takeRecords();
+    }
+    isApplying = false;
+  }
+}
+
+function applyCachedTranslations(signature) {
+  const updates = [];
+  TRANSLATED_TEXT_NODES.forEach((translation, node) => {
+    if (translation.signature === signature && node.isConnected && ORIGINAL_TEXT_NODES.has(node)) {
+      updates.push({
+        node,
+        original: ORIGINAL_TEXT_NODES.get(node),
+        translated: translation.text,
+        signature
+      });
+    }
+  });
+  if (updates.length) {
+    writeTranslatedNodes(updates);
+  }
+}
+
+function restoreOriginalText() {
+  isApplying = true;
+  try {
+    ORIGINAL_TEXT_NODES.forEach((original, node) => {
+      if (node.isConnected) {
+        node.nodeValue = original;
+      }
+    });
+  } finally {
+    if (translationObserver) {
+      translationObserver.takeRecords();
+    }
+    isApplying = false;
+  }
+}
+
+function stopTranslationObserver() {
+  if (translationObserver) {
+    translationObserver.disconnect();
+    translationObserver = null;
+  }
+  clearTimeout(translationObserverTimer);
+  translationObserverTimer = 0;
+  pendingTranslationRoots.clear();
+}
+
+function startTranslationObserver() {
+  if (translationObserver || !document.body) {
+    return;
+  }
+
+  translationObserver = new MutationObserver((mutations) => {
+    if (isApplying) {
+      return;
+    }
+    mutations.forEach((mutation) => {
+      mutation.addedNodes.forEach((node) => {
+        if (node.nodeType === Node.ELEMENT_NODE) {
+          pendingTranslationRoots.add(node);
+        } else if (node.nodeType === Node.TEXT_NODE && node.parentElement) {
+          pendingTranslationRoots.add(node.parentElement);
+        }
+      });
+    });
+    if (!pendingTranslationRoots.size) {
+      return;
+    }
+
+    clearTimeout(translationObserverTimer);
+    translationObserverTimer = setTimeout(() => {
+      const roots = Array.from(pendingTranslationRoots);
+      pendingTranslationRoots.clear();
+      if (translationActive) {
+        enqueueTranslationRoots(roots, translationGeneration);
+      }
+    }, 250);
+  });
+  translationObserver.observe(document.body, { childList: true, subtree: true });
+}
+
+async function processTranslationRoots(roots, generation) {
+  if (!translationActive || generation !== translationGeneration) {
+    return { success: false, translated: translatedForSignature };
+  }
+
+  const candidates = collectTranslationCandidates(roots);
+  if (!candidates.length) {
+    showTranslationIndicator("");
+    return { success: true, translated: translatedForSignature };
+  }
+  candidates.forEach(({ node, source }) => {
+    pendingTextNodes.add(node);
+    if (!ORIGINAL_TEXT_NODES.has(node)) {
+      ORIGINAL_TEXT_NODES.set(node, source);
+    }
+  });
+
+  showTranslationIndicator("Adapting…");
+  const fallbackNotices = [];
+  try {
+    for (let offset = 0; offset < candidates.length; offset += TRANSLATION_BATCH_SIZE) {
+      if (!translationActive || generation !== translationGeneration) {
+        return { success: false, translated: translatedForSignature };
+      }
+
+      const batch = candidates.slice(offset, offset + TRANSLATION_BATCH_SIZE);
+      const response = await chrome.runtime.sendMessage({
+        type: "TRANSLATE_BATCH",
+        url: location.href,
+        language: settings.language,
+        simplifyText: settings.simplifyText,
+        items: batch.map(({ node }, index) => ({
+          i: index,
+          text: ORIGINAL_TEXT_NODES.get(node).trim()
+        }))
+      });
+
+      if (!response || !response.success || !Array.isArray(response.items)) {
+        const detail = response && response.message ? ` ${response.message}` : "";
+        throw new Error(`Couldn't translate, try again.${detail}`);
+      }
+
+      const translatedByIndex = new Map();
+      response.items.forEach((item) => {
+        if (item && Number.isInteger(item.i) && typeof item.text === "string" && item.text.trim()) {
+          translatedByIndex.set(item.i, item.text.trim());
+        }
+      });
+      const updates = batch.map(({ node, source }, index) => {
+        const translatedText = translatedByIndex.get(index);
+        if (!translatedText) {
+          throw new Error("Couldn't translate, try again. A translation was missing from the batch.");
+        }
+        const leadingWhitespace = source.match(/^\s*/)[0];
+        const trailingWhitespace = source.match(/\s*$/)[0];
+        return {
+          node,
+          original: source,
+          translated: `${leadingWhitespace}${translatedText}${trailingWhitespace}`,
+          signature: translationSignature
+        };
+      });
+
+      if (!translationActive || generation !== translationGeneration) {
+        return { success: false, translated: translatedForSignature };
+      }
+
+      writeTranslatedNodes(updates);
+      if (response.fallbackNotice) {
+        fallbackNotices.push(response.fallbackNotice);
+      }
+    }
+
+    if (fallbackNotices.length) {
+      showTranslationIndicator(`Fallback used: ${fallbackNotices[0]}`, true);
+    } else {
+      showTranslationIndicator("");
+    }
+    return { success: true, translated: translatedForSignature };
+  } catch (error) {
+    showTranslationIndicator(error.message || "Couldn't translate, try again.", true);
+    return { success: false, translated: translatedForSignature, message: error.message };
+  } finally {
+    candidates.forEach(({ node }) => pendingTextNodes.delete(node));
+  }
+}
+
+function enqueueTranslationRoots(roots, generation) {
+  const run = translationQueue.then(() => processTranslationRoots(roots, generation));
+  translationQueue = run.catch((error) => {
+    showTranslationIndicator(error.message || "Couldn't translate, try again.", true);
+    return { success: false, translated: translatedForSignature, message: error.message };
+  });
+  return translationQueue;
+}
+
+function deactivateTranslation(resetSignature) {
+  translationGeneration += 1;
+  translationActive = false;
+  stopTranslationObserver();
+  pendingTextNodes.clear();
+  restoreOriginalText();
+  showTranslationIndicator("");
+  if (resetSignature) {
+    translationSignature = "";
+    translatedForSignature = 0;
+    processedTextNodes = new WeakSet();
+  }
+}
+
+function configureTranslation() {
+  const shouldTranslate = settings.language !== "English" || settings.simplifyText;
+  if (!shouldTranslate) {
+    deactivateTranslation(true);
+    return Promise.resolve({ success: true, translated: 0 });
+  }
+
+  const nextSignature = JSON.stringify([settings.language, settings.simplifyText]);
+  const wasActive = translationActive;
+  const configurationChanged = nextSignature !== translationSignature;
+  if (configurationChanged) {
+    if (translationSignature) {
+      restoreOriginalText();
+    }
+    translationGeneration += 1;
+    translationSignature = nextSignature;
+    translatedForSignature = 0;
+    processedTextNodes = new WeakSet();
+    pendingTextNodes.clear();
+  }
+  translationActive = true;
+  if (!wasActive || configurationChanged) {
+    applyCachedTranslations(translationSignature);
+  }
+  startTranslationObserver();
+  return enqueueTranslationRoots([document.body || document.documentElement], translationGeneration);
+}
+
+async function prewarmTranslations() {
+  let stored;
+  try {
+    stored = await chrome.storage.sync.get("settings");
+  } catch (error) {
+    return { success: false, message: `Could not read saved settings: ${error.message}` };
+  }
+
+  if (!stored.settings) {
+    return { success: false, message: "Save a language or simple-language setting before pre-warming." };
+  }
+  const savedSettings = normalizeSettings(stored.settings);
+  if (savedSettings.language === "English" && !savedSettings.simplifyText) {
+    return { success: false, message: "Choose a language or enable Simple language before pre-warming." };
+  }
+
+  applySettings(savedSettings);
+  const result = await activeTranslationRun;
+  if (!result.success) {
+    return { success: false, message: result.message || "Translation pre-warming failed." };
+  }
+  return {
+    success: true,
+    translated: result.translated,
+    message: `Pre-warm complete. ${result.translated} text items are ready.`
+  };
+}
+
 function showOriginal(keepControl) {
   isAdapted = false;
+  deactivateTranslation(false);
   stopFontObserver();
   if (scaleFrame) {
     cancelAnimationFrame(scaleFrame);
@@ -417,6 +816,7 @@ function showOriginal(keepControl) {
     controlHost.remove();
     controlHost = null;
     controlButton = null;
+    translationIndicator = null;
   } else {
     updateControlLabel();
   }
@@ -436,6 +836,7 @@ function applySettings(input) {
   }
   createFloatingControl();
   updateControlLabel();
+  activeTranslationRun = configureTranslation();
 }
 
 function createFloatingControl() {
@@ -450,8 +851,25 @@ function createFloatingControl() {
   controlHost.style.setProperty("right", "16px", "important");
   controlHost.style.setProperty("bottom", "16px", "important");
   controlHost.style.setProperty("z-index", "2147483647", "important");
+  controlHost.style.setProperty("display", "flex", "important");
+  controlHost.style.setProperty("flex-direction", "column", "important");
+  controlHost.style.setProperty("align-items", "flex-end", "important");
+  controlHost.style.setProperty("gap", "6px", "important");
 
   const shadow = controlHost.attachShadow({ mode: "closed" });
+  translationIndicator = document.createElement("span");
+  translationIndicator.style.cssText = [
+    "display: none",
+    "max-width: 380px",
+    "padding: 7px 10px",
+    "border: 1px solid #d5d9e2",
+    "border-radius: 8px",
+    "background: #fff",
+    "color: #202735",
+    "box-shadow: 0 2px 9px rgba(0,0,0,.18)",
+    "font: 12px/1.4 Arial, sans-serif",
+    "white-space: normal"
+  ].join(";");
   controlButton = document.createElement("button");
   controlButton.type = "button";
   controlButton.style.cssText = [
@@ -474,17 +892,25 @@ function createFloatingControl() {
       applySettings(settings);
     }
   });
+  shadow.appendChild(translationIndicator);
   shadow.appendChild(controlButton);
   document.documentElement.appendChild(controlHost);
   updateControlLabel();
 }
 
-chrome.runtime.onMessage.addListener((message) => {
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const type = typeof message === "string" ? message : message && message.type;
   if (type === "APPLY_SETTINGS") {
     applySettings(message.settings);
   } else if (type === "RESET") {
     showOriginal(false);
+  } else if (type === "PREWARM_TRANSLATION") {
+    prewarmTranslations()
+      .then(sendResponse)
+      .catch((error) => {
+        sendResponse({ success: false, message: error.message || "Translation pre-warming failed." });
+      });
+    return true;
   }
 });
 
