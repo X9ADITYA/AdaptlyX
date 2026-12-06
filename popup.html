@@ -44,7 +44,7 @@
         <button class="example-chip" type="button" data-example="Marathi, please">Marathi, please</button>
         <button class="example-chip" type="button" data-example="Too cluttered, I get confused">Too cluttered, I get confused</button>
       </div>
-      <button id="adapt-button" class="primary-button" type="button" aria-busy="false">
+      <button id="adapt-button" class="primary-button" type="button" aria-busy="false" aria-describedby="privacy-note">
         <span class="button-spinner" aria-hidden="true"></span>
         <span class="button-label">Adapt this website</span>
       </button>
@@ -96,7 +96,7 @@
         <button id="reset-button" class="secondary-button" type="button">Reset</button>
       </div>
       <p id="status" class="status" role="status" aria-live="polite"></p>
-      <footer class="privacy-note"><span aria-hidden="true">🔒</span> Your request and visible page text go to Gemini. Website form values/passwords are excluded; avoid personal details.</footer>
+      <footer id="privacy-note" class="privacy-note">Your request goes to Google Gemini. Applying translation or Simple language here allows this site to send visible text. Form field values are excluded. Manage access in Options.</footer>
     </main>
     <script src="popup.js"></script>
   </body>

@@ -1,5 +1,12 @@
 const MODEL_NAME = "gemini-4-hydrogen";
 const FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite";
+const REQUEST_TIMEOUT_MS = 20000;
+const PRIMARY_COOLDOWN_MS = 10 * 60 * 1000;
+const PRIMARY_COOLDOWN_KEY = "geminiPrimaryCooldownUntil";
+const FALLBACK_HTTP_STATUSES = new Set([404, 429, 500, 503]);
+let primaryCooldownUntil = 0;
+let primaryCooldownReady;
+let consentWrites = Promise.resolve();
 const DEFAULT_SETTINGS = {
   fontScale: 1,
   highContrast: false,
@@ -111,38 +118,37 @@ async function getHttpError(response, modelName, apiKey) {
     responseBody = "";
   }
 
-  let serverMessage = "";
-  if (responseBody) {
-    try {
-      const body = JSON.parse(responseBody);
-      serverMessage = body && body.error && typeof body.error.message === "string"
-        ? body.error.message
-        : responseBody.trim();
-    } catch {
-      serverMessage = responseBody.trim();
-    }
-  }
-  if (!serverMessage) {
-    serverMessage = response.statusText || "No error message returned by Gemini.";
-  }
-  if (apiKey) {
-    serverMessage = serverMessage.split(apiKey).join("[redacted]");
+  const status = response.status;
+  let message = `Gemini returned HTTP ${status}. Try again or use a Quick profile.`;
+  if (status === 401 || status === 403) {
+    message = "Your API key looks invalid. Check it on the Options page.";
+  } else if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(responseBody)) {
+    message = "Gemini rejected the API key (HTTP 400). Check it on the Options page.";
+  } else if (status === 429 || status === 500 || status === 503) {
+    message = "Gemini is busy. Try again or use a Quick profile.";
   }
 
   return new AdaptlyxRequestError(
     "HTTP_ERROR",
-    `HTTP ${response.status} (${modelName}): ${serverMessage}`,
-    { status: response.status, model: modelName, serverMessage }
+    message,
+    { status, model: modelName, serverMessage: redactApiKey(responseBody || response.statusText, apiKey) }
   );
 }
 
+function redactApiKey(text, apiKey) {
+  return text.split(apiKey).join("[redacted]");
+}
+
 async function requestJsonWithModel(modelName, systemInstruction, userText, responseSchema, apiKey) {
-  let response;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  let result;
   try {
-    response = await fetch(
+    const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
       {
         method: "POST",
+        signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
           "x-goog-api-key": apiKey
@@ -165,27 +171,28 @@ async function requestJsonWithModel(modelName, systemInstruction, userText, resp
         })
       }
     );
-  } catch {
-    throw new AdaptlyxRequestError(
-      "NETWORK_ERROR",
-      `Could not reach Gemini while using ${modelName}. Check your internet connection and try again.`,
-      { model: modelName }
-    );
-  }
-
-  if (!response.ok) {
-    throw await getHttpError(response, modelName, apiKey);
-  }
-
-  let result;
-  try {
+    if (!response.ok) {
+      throw await getHttpError(response, modelName, apiKey);
+    }
     result = await response.json();
-  } catch {
+  } catch (error) {
+    if (error instanceof AdaptlyxRequestError) {
+      throw error;
+    }
+    const details = { model: modelName, serverMessage: redactApiKey(String(error), apiKey) };
+    if (controller.signal.aborted) {
+      throw new AdaptlyxRequestError("REQUEST_TIMEOUT", "Gemini took too long. Try again or use a Quick profile.", details);
+    }
+    if (error instanceof TypeError) {
+      throw new AdaptlyxRequestError("NETWORK_ERROR", "Couldn't reach Gemini. Check your connection or use a Quick profile.", details);
+    }
     throw new AdaptlyxRequestError(
       "INVALID_RESPONSE",
-      `Gemini returned a response that Adaptlyx could not read (${modelName}).`,
-      { model: modelName }
+      "Gemini returned an unreadable response. Try again.",
+      details
     );
+  } finally {
+    clearTimeout(timeout);
   }
 
   const responseText = result
@@ -200,7 +207,7 @@ async function requestJsonWithModel(modelName, systemInstruction, userText, resp
   if (!responseText) {
     throw new AdaptlyxRequestError(
       "INVALID_RESPONSE",
-      `Gemini did not return settings from ${modelName}. Try rephrasing your request.`,
+      "Gemini returned no result. Try rephrasing your request.",
       { model: modelName }
     );
   }
@@ -208,61 +215,58 @@ async function requestJsonWithModel(modelName, systemInstruction, userText, resp
   let parsed;
   try {
     parsed = JSON.parse(responseText);
-  } catch {
+  } catch (error) {
     throw new AdaptlyxRequestError(
       "INVALID_JSON",
-      `Gemini returned settings in an unreadable format from ${modelName}. Please try again.`,
-      { model: modelName }
+      "Gemini returned unreadable results. Try again.",
+      { model: modelName, serverMessage: redactApiKey(String(error), apiKey) }
     );
   }
   return parsed;
 }
 
-function describeModelError(error, modelName) {
-  if (error.code === "HTTP_ERROR") {
-    return `HTTP ${error.status} (${modelName}): ${error.serverMessage}`;
-  }
-  return `${modelName}: ${error.message}`;
+function logModelError(error) {
+  console.error("Adaptlyx Gemini request failed", error.model, error.status || error.code, error.serverMessage || error.message);
 }
 
-async function requestWithFallback(systemInstruction, userText, responseSchema, apiKey) {
-  try {
-    const result = await requestJsonWithModel(
-      MODEL_NAME,
-      systemInstruction,
-      userText,
-      responseSchema,
-      apiKey
-    );
-    return { result, fallbackNotice: "" };
-  } catch (primaryError) {
-    if (!(primaryError instanceof AdaptlyxRequestError)) {
-      throw primaryError;
-    }
+async function requestWithFallback(systemInstruction, userText, responseSchema, apiKey, origin) {
+  primaryCooldownReady ??= chrome.storage.session.get(PRIMARY_COOLDOWN_KEY).then((stored) => {
+    primaryCooldownUntil = Number(stored[PRIMARY_COOLDOWN_KEY]) || 0;
+  }).catch(() => {
+    console.warn("Adaptlyx could not read the Gemini cooldown from session storage.");
+  });
+  await primaryCooldownReady;
 
+  if (Date.now() >= primaryCooldownUntil) {
+    if (origin) {
+      await requireTranslationConsent(origin);
+    }
     try {
-      const result = await requestJsonWithModel(
-        FALLBACK_MODEL_NAME,
-        systemInstruction,
-        userText,
-        responseSchema,
-        apiKey
-      );
-      return {
-        result,
-        fallbackNotice: `${describeModelError(primaryError, MODEL_NAME)}; used fallback ${FALLBACK_MODEL_NAME}.`
-      };
-    } catch (fallbackError) {
-      if (!(fallbackError instanceof AdaptlyxRequestError)) {
-        throw fallbackError;
+      const result = await requestJsonWithModel(MODEL_NAME, systemInstruction, userText, responseSchema, apiKey);
+      return { result, fallbackNotice: "" };
+    } catch (error) {
+      if (!(error instanceof AdaptlyxRequestError)
+          || (!FALLBACK_HTTP_STATUSES.has(error.status)
+            && error.code !== "NETWORK_ERROR" && error.code !== "REQUEST_TIMEOUT")) {
+        throw error;
       }
-      throw new AdaptlyxRequestError(
-        "MODEL_FALLBACK_FAILED",
-        `Primary model failed: ${describeModelError(primaryError, MODEL_NAME)}. Fallback failed: ${describeModelError(fallbackError, FALLBACK_MODEL_NAME)}.`,
-        { status: fallbackError.status || primaryError.status }
-      );
+      logModelError(error);
+      if (error.status === 429) {
+        primaryCooldownUntil = Date.now() + PRIMARY_COOLDOWN_MS;
+        try {
+          await chrome.storage.session.set({ [PRIMARY_COOLDOWN_KEY]: primaryCooldownUntil });
+        } catch {
+          console.warn("Adaptlyx could not save the Gemini cooldown to session storage.");
+        }
+      }
     }
   }
+
+  if (origin) {
+    await requireTranslationConsent(origin);
+  }
+  const result = await requestJsonWithModel(FALLBACK_MODEL_NAME, systemInstruction, userText, responseSchema, apiKey);
+  return { result, fallbackNotice: "Adapted with the backup model." };
 }
 
 async function requestSettings(userText, currentSettings, apiKey) {
@@ -323,7 +327,54 @@ function validateTranslationResults(result, requestedItems) {
   return translations;
 }
 
-async function handleTranslationBatch(message) {
+function senderConsentOrigin(sender) {
+  if (!sender.tab || sender.frameId !== 0 || !sender.url) {
+    return null;
+  }
+  const url = new URL(sender.url);
+  if (url.protocol === "file:") {
+    return "file://" + url.pathname;
+  }
+  return ["https:", "http:"].includes(url.protocol) ? url.origin : null;
+}
+
+async function readConsentedOrigins() {
+  const { consentedOrigins } = await chrome.storage.local.get("consentedOrigins");
+  return Array.isArray(consentedOrigins) ? consentedOrigins : [];
+}
+
+function updateTranslationConsent(message, sender) {
+  const update = consentWrites.then(async () => {
+    if (message.type === "FORGET_TRANSLATION_CONSENT") {
+      if (sender.url !== chrome.runtime.getURL("options.html")) {
+        throw new AdaptlyxRequestError("CONSENT_DENIED", "Manage site permissions in Adaptlyx Options.");
+      }
+      await chrome.storage.local.set({ consentedOrigins: [] });
+    } else {
+      const origin = senderConsentOrigin(sender);
+      if (!origin || origin !== message.origin) {
+        throw new AdaptlyxRequestError("CONSENT_DENIED", "Could not allow translation for this site.");
+      }
+      const origins = await readConsentedOrigins();
+      if (!origins.includes(origin)) {
+        await chrome.storage.local.set({ consentedOrigins: [...origins, origin] });
+      }
+    }
+    return { success: true };
+  });
+  consentWrites = update.catch(() => {});
+  return update;
+}
+
+async function requireTranslationConsent(origin) {
+  if (!origin || !(await readConsentedOrigins()).includes(origin)) {
+    throw new AdaptlyxRequestError("CONSENT_DENIED", "Allow translation on this site first.");
+  }
+}
+
+async function handleTranslationBatch(message, sender) {
+  const origin = senderConsentOrigin(sender);
+  await requireTranslationConsent(origin);
   if (!ALLOWED_LANGUAGES.includes(message.language)) {
     throw new AdaptlyxRequestError("INVALID_LANGUAGE", "Choose English, Hindi, or Marathi.");
   }
@@ -381,7 +432,8 @@ async function handleTranslationBatch(message) {
       systemInstruction,
       prompt,
       TRANSLATION_SCHEMA,
-      apiKey
+      apiKey,
+      origin
     );
     const batchTranslations = validateTranslationResults(request.result, cacheMisses);
     const cacheValues = {};
@@ -416,6 +468,9 @@ async function handleNaturalLanguageRequest(message) {
   const currentSettings = normalizeSettings(message.currentSettings, DEFAULT_SETTINGS);
   const apiKey = await getApiKey();
   const request = await requestSettings(userText, currentSettings, apiKey);
+  if (Number.isFinite(message.replyDeadline) && Date.now() >= message.replyDeadline) {
+    throw new AdaptlyxRequestError("REPLY_EXPIRED", "No reply. Try again or use a Quick profile.");
+  }
 
   try {
     await chrome.storage.sync.set({ settings: request.settings });
@@ -470,7 +525,8 @@ async function handleVoiceTranscript(message) {
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (!message || !["NL_REQUEST", "TRANSLATE_BATCH", "VOICE_TRANSCRIPT"].includes(message.type)) {
+  if (!message || !["NL_REQUEST", "TRANSLATE_BATCH", "VOICE_TRANSCRIPT",
+    "GRANT_TRANSLATION_CONSENT", "FORGET_TRANSLATION_CONSENT"].includes(message.type)) {
     return;
   }
 
@@ -478,15 +534,22 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "NL_REQUEST") {
     request = handleNaturalLanguageRequest(message);
   } else if (message.type === "TRANSLATE_BATCH") {
-    request = handleTranslationBatch(message);
-  } else {
+    request = handleTranslationBatch(message, sender);
+  } else if (message.type === "VOICE_TRANSCRIPT") {
     request = handleVoiceTranscript(message);
+  } else {
+    request = updateTranslationConsent(message, sender);
   }
 
   request
     .then(sendResponse)
     .catch((error) => {
       if (error instanceof AdaptlyxRequestError) {
+        if (error.model) {
+          logModelError(error);
+        } else {
+          console.error("Adaptlyx request failed", error.code, error.message);
+        }
         sendResponse({
           success: false,
           code: error.code,
@@ -494,6 +557,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           message: error.message
         });
       } else {
+        console.error("Adaptlyx request failed unexpectedly.");
         sendResponse({
           success: false,
           code: "UNKNOWN_ERROR",

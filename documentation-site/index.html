@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Set up Adaptlyx, explore its accessibility controls, and understand how it handles page text.">
+  <title>Adaptlyx Documentation</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="preview.js" defer></script>
+</head>
+<body id="top">
+  <a class="skip-link" href="#main">Skip to documentation</a>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="#top"><span class="brand-mark" aria-hidden="true">A</span> Adaptlyx <span class="brand-divider"></span><span class="brand-section">Docs</span></a>
+      <nav aria-label="Primary">
+        <a href="#features">Features</a>
+        <a class="header-action" href="#install">Get started</a>
+      </nav>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar">
+      <nav aria-label="Documentation sections">
+        <p class="nav-title">Documentation</p>
+        <a href="#overview" aria-current="location">Overview</a>
+        <a href="#install">Install and set up</a>
+        <a href="#features">Features</a>
+        <a href="#guide">Guided form mode</a>
+        <a href="#privacy">Privacy and permissions</a>
+        <a href="#architecture">How it works</a>
+        <a href="#troubleshooting">Troubleshooting</a>
+      </nav>
+    </aside>
+    <main id="main">
+      <section class="hero" id="overview" aria-labelledby="page-title">
+        <div class="hero-copy">
+          <p class="eyebrow">Chrome extension guide</p>
+          <h1 id="page-title">Make the web<br> easier to read.</h1>
+          <p>Adaptlyx changes text size, contrast, layout, and language to suit how you read. Start with a Quick profile or describe what you need.</p>
+          <a class="button" href="#install">Install Adaptlyx</a>
+        </div>
+        <div class="preview">
+          <div class="preview-heading"><span class="preview-icon" aria-hidden="true">Aa</span><h2>Try a reading preview</h2></div>
+          <div class="preview-controls" role="group" aria-label="Preview style">
+            <button type="button" data-preview="original" aria-pressed="true">Original</button>
+            <button type="button" data-preview="large" aria-pressed="false">Large text</button>
+            <button type="button" data-preview="contrast" aria-pressed="false">High contrast</button>
+          </div>
+          <div class="sample" id="sample" data-style="original">
+            <p class="sample-caption">Example page</p>
+            <p class="sample-title">Plan your visit</p>
+            <p>Bring your appointment details and arrive 15 minutes early.</p>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="doc-section">
+        <p class="eyebrow">Getting started</p>
+        <h2>Install and set up</h2>
+        <ol class="steps">
+          <li><strong>Load the extension.</strong> Open <code>chrome://extensions</code>, enable <strong>Developer mode</strong>, and choose <strong>Load unpacked</strong>. Select the Adaptlyx folder that contains <code>manifest.json</code>.</li>
+          <li><strong>Try a Quick profile.</strong> Open an ordinary web page, click the Adaptlyx toolbar icon, and choose <strong>Low vision</strong> or <strong>Dyslexia</strong>. Local styling works without a Gemini key.</li>
+          <li><strong>Enable Gemini features.</strong> Open the extension’s <strong>Options</strong> page, enter your Gemini API key, and select <strong>Save</strong>. A key and internet access are needed for natural-language requests and new translations.</li>
+        </ol>
+      </section>
+
+      <section id="features" class="doc-section">
+        <h2>Features</h2>
+        <div class="feature-grid">
+          <article><h3>Describe what you need</h3><p>Type “Make the text bigger and reduce clutter” and choose <strong>Adapt this website</strong>. Gemini turns your request into settings. <strong>What changed</strong> shows the selected adjustments.</p></article>
+          <article><h3>Read comfortably</h3><p>Use <strong>Large text</strong>, <strong>High contrast</strong>, and <strong>Focus mode</strong> directly. Profiles and natural-language requests can also adjust line spacing, button size, and font style.</p></article>
+          <article><h3>Change language or simplify text</h3><p>Choose Hindi or Marathi, or turn on <strong>Simple language</strong> for easier wording. Adaptlyx processes eligible visible text and remembers site permission separately from reading preferences.</p></article>
+          <article><h3>Speak your request</h3><p>Select English (India), Hindi (India), or Marathi (India), then choose <strong>Speak</strong>. Chrome may ask for microphone access or open a separate voice input page.</p></article>
+          <article><h3>Restore the page</h3><p><strong>Show original</strong> removes the current page’s adaptations while keeping your preferences. <strong>Reset</strong> restores the default settings. The floating control lets you switch views on the page.</p></article>
+          <article><h3>Keep preferences across pages</h3><p>Adaptlyx reapplies local styles on supported pages and refreshes adaptation when it detects in-page navigation. Site consent still governs translation and simplification.</p></article>
+        </div>
+        <h3 class="subhead">Quick profiles</h3>
+        <div class="profile-list">
+          <div><strong>Elderly</strong><span>Larger text and buttons, wider line spacing, and Focus mode.</span></div>
+          <div><strong>Low vision</strong><span>Larger text and buttons with high contrast.</span></div>
+          <div><strong>Dyslexia</strong><span>A dyslexia-friendly font setting, more line spacing, and larger text.</span></div>
+          <div><strong>Marathi + simple</strong><span>Marathi, simpler wording, larger text, and Focus mode. Text processing uses Gemini.</span></div>
+        </div>
+      </section>
+
+      <section id="guide" class="doc-section">
+        <h2>Guided form mode</h2>
+        <p>Open the hospital demo and choose <strong>Guide me</strong>. The guide highlights the current field and explains what it asks for. Use <strong>Back</strong> and <strong>Next</strong> to move at your own pace or <strong>Read aloud</strong> to hear the explanation when a matching voice is available.</p>
+        <div class="callout">
+          <h3>You control the form</h3>
+          <p>The guide explains fields. You enter the answers and decide whether to submit. The demo has prepared guidance in English, Hindi, and Marathi.</p>
+        </div>
+        <a class="text-link" href="../demo/hospital.html">Open the hospital demo</a>
+      </section>
+
+      <section id="privacy" class="doc-section">
+        <h2>Privacy and permissions</h2>
+        <dl class="detail-list">
+          <div><dt>Typed and spoken requests</dt><dd>Adaptlyx sends your request to Google Gemini to choose settings. Voice recognition uses the browser’s speech service.</dd></div>
+          <div><dt>Visible page text</dt><dd>Applying translation or simplification from the popup allows the current site to send eligible text to Gemini. On a new site, saved styles can apply while the extension waits for permission. Choose <strong>Allow on this site</strong> or <strong>Not now</strong>.</dd></div>
+          <div><dt>Form fields and visible personal details</dt><dd>Form field values and passwords are excluded from translation. A page can show personal information in ordinary text, so allow translation only when you’re comfortable sharing its visible text.</dd></div>
+          <div><dt>What the extension stores</dt><dd>Reading preferences use Chrome sync storage. The API key, allowed sites, and translation cache stay in local extension storage. Clear site permissions under <strong>Options</strong>, <strong>Sites allowed to send text</strong>, <strong>Forget all</strong>.</dd></div>
+        </dl>
+      </section>
+
+      <section id="architecture" class="doc-section">
+        <h2>How it works</h2>
+        <ol class="flow">
+          <li><strong>Choose preferences</strong><span>The popup applies a profile or asks Gemini to interpret your request.</span></li>
+          <li><strong>Adapt the page</strong><span>The content script applies CSS and manages reversible text changes.</span></li>
+          <li><strong>Check permission</strong><span>The extension checks site consent before sending eligible text. Cached translations can avoid repeat requests.</span></li>
+        </ol>
+        <p class="support-note">Adaptlyx is a Chrome prototype. Protected browser pages are outside its scope, and embedded frames, shadow DOM content, and some dynamic sites have limited support. Check important medical, legal, or emergency wording against the original.</p>
+      </section>
+
+      <section id="troubleshooting" class="doc-section">
+        <h2>Troubleshooting</h2>
+        <details><summary>Settings saved, but the page looks unchanged</summary><p>Reload Adaptlyx at <code>chrome://extensions</code>, then refresh the page you want to adapt. For a local hospital demo file, enable <strong>Allow access to file URLs</strong> in the extension’s details.</p></details>
+        <details><summary>The text stays in its original language</summary><p>Check that Hindi, Marathi, or Simple language is selected. If you see the translation notice, choose <strong>Allow on this site</strong>. Check your Gemini API key and connection in Options.</p></details>
+        <details><summary>Gemini is busy or the request times out</summary><p>Try again later or use a local Quick profile. For diagnostic details, open the extension’s service worker console from <code>chrome://extensions</code>.</p></details>
+        <details><summary>How do I pre-warm the demo?</summary><p>Make the hospital demo the active tab in a separate Chrome window. Select Hindi, Marathi, or Simple language, then choose <strong>Pre-warm demo</strong> in Options and confirm. This prepares translations for the demo.</p></details>
+      </section>
+      <footer class="site-footer"><span>Adaptlyx documentation</span><a href="#top">Back to top</a></footer>
+    </main>
+  </div>
+</body>
+</html>

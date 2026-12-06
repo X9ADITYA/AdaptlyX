@@ -1,3 +1,4 @@
+const POPUP_REPLY_TIMEOUT_MS = 25000;
 const DEFAULT_SETTINGS = {
   fontScale: 1.0,
   highContrast: false,
@@ -266,6 +267,7 @@ async function saveAndApplySettings() {
     if (tab && tab.id !== undefined) {
       await chrome.tabs.sendMessage(tab.id, {
         type: "APPLY_SETTINGS",
+        userInitiated: settings.language !== "English" || settings.simplifyText === true,
         settings
       });
     }
@@ -350,19 +352,27 @@ async function adaptFromDescription() {
   setAdaptButtonState("loading");
   showStatus("Sending your request to Gemini…");
   let succeeded = false;
+  let replyTimer;
 
   try {
-    const response = await chrome.runtime.sendMessage({
-      type: "NL_REQUEST",
-      userText,
-      currentSettings: settings
-    });
+    const response = await Promise.race([
+      chrome.runtime.sendMessage({
+        type: "NL_REQUEST",
+        userText,
+        currentSettings: settings,
+        replyDeadline: Date.now() + POPUP_REPLY_TIMEOUT_MS
+      }),
+      new Promise((resolve) => {
+        replyTimer = setTimeout(() => resolve(null), POPUP_REPLY_TIMEOUT_MS);
+      })
+    ]);
 
-    if (!response || !response.success || !response.settings) {
-      const errorMessage = response && response.message
-        ? response.message
-        : "Adaptlyx could not complete this request.";
-      showStatus(`${errorMessage} Quick profiles still work.`);
+    if (!response) {
+      showStatus("No reply. Try again or use a Quick profile.");
+      return;
+    }
+    if (!response.success || !response.settings) {
+      showStatus(response.message || "Adaptlyx could not complete this request. Quick profiles still work.");
       return;
     }
 
@@ -376,19 +386,21 @@ async function adaptFromDescription() {
       if (tab && tab.id !== undefined) {
         await chrome.tabs.sendMessage(tab.id, {
           type: "APPLY_SETTINGS",
+          userInitiated: settings.language !== "English" || settings.simplifyText === true,
           settings
         });
       }
       showStatus(response.fallbackNotice
-        ? `Adapted using the fallback model. ${response.fallbackNotice}`
+        ? "Adapted with the backup model."
         : "Adapted and saved.");
       succeeded = true;
     } catch (error) {
       showStatus(`Settings saved, but could not be applied to this page: ${error.message}`);
     }
-  } catch (error) {
-    showStatus(`Couldn't contact Adaptlyx: ${error.message}. Quick profiles still work.`);
+  } catch {
+    showStatus("Couldn't contact Adaptlyx. Try again or use a Quick profile.");
   } finally {
+    clearTimeout(replyTimer);
     setAdaptButtonState(succeeded ? "success" : "idle");
   }
 }

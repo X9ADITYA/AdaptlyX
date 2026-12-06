@@ -54,6 +54,10 @@
         color: #626b7a;
         font-size: 14px;
       }
+
+      #consented-origins {
+        overflow-wrap: anywhere;
+      }
     </style>
   </head>
   <body>
@@ -63,9 +67,17 @@
     <button id="save-button" type="button">Save</button>
     <p id="confirmation" role="status" aria-live="polite"></p>
 
+    <section class="prewarm" aria-labelledby="consented-origins-title">
+      <h2 id="consented-origins-title">Sites allowed to send text</h2>
+      <p id="no-consented-origins">No sites allowed.</p>
+      <ul id="consented-origins" hidden></ul>
+      <button id="forget-origins" type="button">Forget all</button>
+      <p id="consent-status" role="status"></p>
+    </section>
+
     <section class="prewarm" aria-labelledby="prewarm-title">
       <h2 id="prewarm-title">Demo translation cache</h2>
-      <p>Open the demo page in another tab and select a language or Simple language profile first.</p>
+      <p>Make the hospital demo the active tab in a separate Chrome window. Select a language or enable Simple language first.</p>
       <button id="prewarm-button" type="button">Pre-warm demo</button>
       <p id="prewarm-status" role="status" aria-live="polite"></p>
     </section>

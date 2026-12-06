@@ -1,6 +1,6 @@
 # Adaptlyx
 
-Adaptlyx is a Manifest V3 Chrome extension that adapts websites to a person's reading, language, and accessibility preferences. Describe what would help, choose a quick profile, or adjust settings directly. The extension applies validated settings locally to the current page and saves preferences so they follow the user across sites.
+Adaptlyx is a Chrome extension prototype for ordinary web pages. Describe what would help, choose a quick profile, or adjust settings directly. The extension applies validated settings locally to the current page and saves preferences so they follow the user across sites.
 
 ## Problem
 
@@ -25,17 +25,18 @@ Adaptlyx turns a user's request into a small, strict settings object. Extension 
                          | validates requests   |
                          | Gemini API calls     |
                          +----+------------+----+
-                              |            |
-                    validated settings     | translation batches
-                              v            v
-                   chrome.storage.sync   Gemini API
-                              |            ^
-                              v            |
- Website <------------ content.js + content.css
-                         | reversible DOM/CSS
-                         | local text cache
-                         v
-                   chrome.storage.local
+                              |                |
+                    validated settings     Gemini API
+                              v                ^
+                   chrome.storage.sync         |
+                              |            background.js
+                              v                ^
+ Website <------------ content.js + content.css |
+                              |                |
+                     eligible text --> site consent check
+                                               ^
+                                               |
+                              consentedOrigins in chrome.storage.local
 
  Options page --> API key in chrome.storage.local
  Voice input --> voice.html --> background message
@@ -65,6 +66,7 @@ There is no build step or external runtime dependency. Reload the extension from
 ## Privacy approach and audit boundary
 
 - The content script selects visible text nodes under a fixed set of text elements. It skips form controls, option elements, contenteditable regions, and hidden text before creating translation batches. See `TRANSLATION_EXCLUDED_SELECTOR`, `isVisibleTextNode`, and `collectTranslationCandidates` in [content.js](./content.js).
+- Visible page text goes to Gemini only on sites you allow. Styling preferences still apply on new sites. Use **Options → Sites allowed to send text → Forget all** to clear permissions.
 - The translation message contains the selected text nodes and translation settings. The page URL is used only to make a local cache key; it is not included in the Gemini prompt. See the `TRANSLATE_BATCH` send in [content.js](./content.js) and `handleTranslationBatch` in [background.js](./background.js).
 - Input, password, select, and textarea values are not read by the translation collector. The extension does not serialize forms or send form submissions.
 - Natural-language requests—and voice transcripts after recognition—are also intentionally sent to Gemini so it can interpret the user's request. Do not include personal or medical details in those requests.
@@ -97,7 +99,7 @@ Adaptlyx is an accessibility prototype, not a security or medical product. Treat
 | 0:15–0:40 | Open Adaptlyx and choose **Marathi + simple**, or enter: **“I only understand Marathi and can't read small text.”** Click **Adapt this website**. Say: **“I describe the barrier in my own words; the AI returns settings, and the extension applies them.”** |
 | 0:40–0:55 | Point to **What changed** and the larger/translated page text. Say: **“The page changes without replacing its controls or sending form values.”** |
 | 0:55–1:15 | Click **Show original**, then use the floating **Adapt page** pill to restore the adaptation. Fill the demo form with dummy details and submit it. Say: **“I can reverse the changes, and the original demo form still works locally.”** |
-| 1:15–1:35 | Open a Wikipedia article in another tab. Show the saved profile applying there. Say: **“The preference follows me to another site; I don't have to configure every page.”** |
+| 1:15–1:35 | Open a Wikipedia article in another tab. Show the saved styles and the translation notice. Say: **“The styles follow me across sites. I decide which sites can send text to Gemini.”** |
 | 1:35–2:00 | Return to the demo, use **Reset**, and close with: **“Describe your difficulty once, in your own language, and the web adapts to you. Adaptlyx is a prototype, and important information should always be checked with its source.”** |
 
 One-line pitch: **“Every website is built for an average user. Adaptlyx lets anyone describe their difficulty once, in their own language, and the web adapts to them.”**

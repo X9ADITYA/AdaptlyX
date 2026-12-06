@@ -15,9 +15,11 @@ const TEXT_SELECTOR = [
   "button", "input", "select", "textarea"
 ].join(",");
 const TRANSLATABLE_SELECTOR = "h1,h2,h3,h4,h5,h6,p,li,label,button,a,td,th,span";
-const TRANSLATION_EXCLUDED_SELECTOR = "script,style,noscript,template,input,textarea,select,option,svg,[contenteditable]";
+const TRANSLATION_EXCLUDED_SELECTOR = "script,style,noscript,template,input,textarea,select,option,output,svg,[contenteditable],[role='textbox']";
 const MAX_TRANSLATIONS_PER_PAGE = 120;
 const TRANSLATION_BATCH_SIZE = 40;
+const UPDATE_INTERVAL_MS = 500;
+const URL_CHECK_INTERVAL_MS = 1000;
 const FOCUS_HIDE_KEYWORDS = [
   "ad", "advert", "banner", "announcement", "promo", "popup", "modal",
   "newsletter", "cookie", "sidebar", "widget", "social", "share", "sticky-footer"
@@ -133,6 +135,9 @@ let adaptationStyle = null;
 let controlHost = null;
 let controlButton = null;
 let translationIndicator = null;
+let consentNotice = null;
+let consentDismissed = false;
+let settingsRevision = 0;
 const ORIGINAL_TEXT_NODES = new Map();
 const TRANSLATED_TEXT_NODES = new Map();
 let processedTextNodes = new WeakSet();
@@ -148,6 +153,8 @@ let translationActive = false;
 let isApplying = false;
 let translationQueue = Promise.resolve({ success: true, translated: 0 });
 let activeTranslationRun = translationQueue;
+let lastPageUrl = location.href;
+let navigationTimer = 0;
 
 function normalizeSettings(input) {
   const next = { ...DEFAULT_SETTINGS, ...(input || {}) };
@@ -373,17 +380,17 @@ function startFontObserver() {
       });
     });
 
-    if (!pendingMutationRoots.size) {
+    if (!pendingMutationRoots.size || observerTimer) {
       return;
     }
 
-    clearTimeout(observerTimer);
     observerTimer = setTimeout(() => {
+      observerTimer = 0;
       if (isAdapted && settings.fontScale !== 1) {
         queueFontWork(Array.from(pendingMutationRoots), "scale", true);
       }
       pendingMutationRoots.clear();
-    }, 100);
+    }, UPDATE_INTERVAL_MS);
   });
 
   fontObserver.observe(document.documentElement, { childList: true, subtree: true });
@@ -701,7 +708,11 @@ function restoreOriginalText() {
   isApplying = true;
   try {
     ORIGINAL_TEXT_NODES.forEach((original, node) => {
-      if (node.isConnected) {
+      const translated = TRANSLATED_TEXT_NODES.get(node);
+      if (!node.isConnected || (node.nodeValue !== original && node.nodeValue !== translated?.text)) {
+        ORIGINAL_TEXT_NODES.delete(node);
+        TRANSLATED_TEXT_NODES.delete(node);
+      } else if (node.nodeValue === translated?.text) {
         node.nodeValue = original;
       }
     });
@@ -733,6 +744,12 @@ function startTranslationObserver() {
       return;
     }
     mutations.forEach((mutation) => {
+      if (mutation.type === "characterData") {
+        if (!processedTextNodes.has(mutation.target)) {
+          pendingTranslationRoots.add(mutation.target);
+        }
+        return;
+      }
       mutation.addedNodes.forEach((node) => {
         if (node.nodeType === Node.ELEMENT_NODE) {
           pendingTranslationRoots.add(node);
@@ -741,24 +758,24 @@ function startTranslationObserver() {
         }
       });
     });
-    if (!pendingTranslationRoots.size) {
+    if (!pendingTranslationRoots.size || translationObserverTimer) {
       return;
     }
 
-    clearTimeout(translationObserverTimer);
     translationObserverTimer = setTimeout(() => {
+      translationObserverTimer = 0;
       const roots = Array.from(pendingTranslationRoots);
       pendingTranslationRoots.clear();
       if (translationActive) {
         enqueueTranslationRoots(roots, translationGeneration);
       }
-    }, 250);
+    }, UPDATE_INTERVAL_MS);
   });
-  translationObserver.observe(document.body, { childList: true, subtree: true });
+  translationObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
 }
 
-async function processTranslationRoots(roots, generation) {
-  if (!translationActive || generation !== translationGeneration) {
+async function processTranslationRoots(roots, generation, url) {
+  if (!translationActive || generation !== translationGeneration || url !== location.href) {
     return { success: false, translated: translatedForSignature };
   }
 
@@ -767,33 +784,39 @@ async function processTranslationRoots(roots, generation) {
     showTranslationIndicator("");
     return { success: true, translated: translatedForSignature };
   }
-  candidates.forEach(({ node, source }) => {
+  candidates.forEach(({ node }) => {
     pendingTextNodes.add(node);
-    if (!ORIGINAL_TEXT_NODES.has(node)) {
-      ORIGINAL_TEXT_NODES.set(node, source);
-    }
   });
 
   showTranslationIndicator("Adapting…");
-  const fallbackNotices = [];
+  let fallbackNotice = "";
   try {
     for (let offset = 0; offset < candidates.length; offset += TRANSLATION_BATCH_SIZE) {
-      if (!translationActive || generation !== translationGeneration) {
+      const origin = consentOrigin();
+      if (!await hasTranslationConsent(origin) || origin !== consentOrigin()
+          || !translationActive || generation !== translationGeneration || url !== location.href) {
+        showTranslationIndicator("");
         return { success: false, translated: translatedForSignature };
       }
-
-      const batch = candidates.slice(offset, offset + TRANSLATION_BATCH_SIZE);
+      const batch = candidates.slice(offset, offset + TRANSLATION_BATCH_SIZE)
+        .filter(({ node, source }) => node.isConnected && node.nodeValue === source);
+      if (!batch.length) {
+        continue;
+      }
       const response = await chrome.runtime.sendMessage({
         type: "TRANSLATE_BATCH",
-        url: location.href,
+        url,
         language: settings.language,
         simplifyText: settings.simplifyText,
-        items: batch.map(({ node }, index) => ({
+        items: batch.map(({ source }, index) => ({
           i: index,
-          text: ORIGINAL_TEXT_NODES.get(node).trim()
+          text: source.trim()
         }))
       });
 
+      if (!translationActive || generation !== translationGeneration || url !== location.href) {
+        return { success: false, translated: translatedForSignature };
+      }
       if (!response || !response.success || !Array.isArray(response.items)) {
         const detail = response && response.message ? ` ${response.message}` : "";
         throw new Error(`Couldn't translate, try again.${detail}`);
@@ -820,18 +843,14 @@ async function processTranslationRoots(roots, generation) {
         };
       });
 
-      if (!translationActive || generation !== translationGeneration) {
-        return { success: false, translated: translatedForSignature };
-      }
-
-      writeTranslatedNodes(updates);
+      writeTranslatedNodes(updates.filter(({ node, original }) => node.isConnected && node.nodeValue === original));
       if (response.fallbackNotice) {
-        fallbackNotices.push(response.fallbackNotice);
+        fallbackNotice = response.fallbackNotice;
       }
     }
 
-    if (fallbackNotices.length) {
-      showTranslationIndicator(`Fallback used: ${fallbackNotices[0]}`, true);
+    if (fallbackNotice) {
+      showTranslationIndicator(fallbackNotice, true);
     } else {
       showTranslationIndicator("");
     }
@@ -845,7 +864,8 @@ async function processTranslationRoots(roots, generation) {
 }
 
 function enqueueTranslationRoots(roots, generation) {
-  const run = translationQueue.then(() => processTranslationRoots(roots, generation));
+  const url = location.href;
+  const run = translationQueue.then(() => processTranslationRoots(roots, generation, url));
   translationQueue = run.catch((error) => {
     showTranslationIndicator(error.message || "Couldn't translate, try again.", true);
     return { success: false, translated: translatedForSignature, message: error.message };
@@ -867,14 +887,49 @@ function deactivateTranslation(resetSignature) {
   }
 }
 
-function configureTranslation() {
-  const shouldTranslate = settings.language !== "English" || settings.simplifyText;
-  if (!shouldTranslate) {
+function consentOrigin() {
+  return location.protocol === "file:" ? "file://" + location.pathname : location.origin;
+}
+
+async function hasTranslationConsent(origin, grant = false) {
+  if (grant && origin === consentOrigin()) {
+    const response = await chrome.runtime.sendMessage({ type: "GRANT_TRANSLATION_CONSENT", origin });
+    return response?.success === true;
+  }
+  const { consentedOrigins } = await chrome.storage.local.get("consentedOrigins");
+  return Array.isArray(consentedOrigins) && consentedOrigins.includes(origin);
+}
+
+function startTranslation(userInitiated = false) {
+  activeTranslationRun = configureTranslation(userInitiated).catch(() => {
+    showTranslationIndicator("Could not check this site's translation permission.", true);
+    return { success: false, translated: 0, message: "Could not check this site's translation permission." };
+  });
+}
+
+async function configureTranslation(userInitiated) {
+  const revision = ++settingsRevision;
+  consentNotice.hidden = true;
+  if (settings.language === "English" && !settings.simplifyText) {
     deactivateTranslation(true);
-    return Promise.resolve({ success: true, translated: 0 });
+    return { success: true, translated: 0 };
   }
 
   const nextSignature = JSON.stringify([settings.language, settings.simplifyText]);
+  if (translationActive && nextSignature !== translationSignature) {
+    deactivateTranslation(true);
+  }
+  const origin = consentOrigin();
+  const allowed = await hasTranslationConsent(origin, userInitiated);
+  if (revision !== settingsRevision || origin !== consentOrigin()) {
+    return { success: false, translated: 0 };
+  }
+  if (!allowed) {
+    deactivateTranslation(false);
+    consentNotice.hidden = consentDismissed;
+    return { success: false, translated: 0, message: "Allow translation on this site first." };
+  }
+
   const wasActive = translationActive;
   const configurationChanged = nextSignature !== translationSignature;
   if (configurationChanged) {
@@ -895,7 +950,10 @@ function configureTranslation() {
   return enqueueTranslationRoots([document.body || document.documentElement], translationGeneration);
 }
 
-async function prewarmTranslations() {
+async function prewarmTranslations(confirmedUrl) {
+  if (confirmedUrl !== location.href || !location.pathname.endsWith("/demo/hospital.html")) {
+    return { success: false, message: "Open the hospital demo page first, then press Pre-warm." };
+  }
   let stored;
   try {
     stored = await chrome.storage.sync.get("settings");
@@ -911,7 +969,10 @@ async function prewarmTranslations() {
     return { success: false, message: "Choose a language or enable Simple language before pre-warming." };
   }
 
-  applySettings(savedSettings);
+  if (confirmedUrl !== location.href) {
+    return { success: false, message: "Open the hospital demo page first, then press Pre-warm." };
+  }
+  applySettings(savedSettings, true);
   const result = await activeTranslationRun;
   if (!result.success) {
     return { success: false, message: result.message || "Translation pre-warming failed." };
@@ -924,7 +985,11 @@ async function prewarmTranslations() {
 }
 
 function showOriginal(keepControl) {
+  settingsRevision += 1;
   isAdapted = false;
+  if (consentNotice) {
+    consentNotice.hidden = true;
+  }
   deactivateTranslation(false);
   stopFontObserver();
   if (scaleFrame) {
@@ -960,12 +1025,13 @@ function showOriginal(keepControl) {
     controlHost = null;
     controlButton = null;
     translationIndicator = null;
+    consentNotice = null;
   } else {
     updateControlLabel();
   }
 }
 
-function applySettings(input) {
+function applySettings(input, userInitiated = false) {
   settings = normalizeSettings(input);
   isAdapted = true;
   ensureAdaptationStyle();
@@ -984,7 +1050,38 @@ function applySettings(input) {
   }
   createFloatingControl();
   updateControlLabel();
-  activeTranslationRun = configureTranslation();
+  startTranslation(userInitiated);
+}
+
+function checkPageUrl() {
+  if (location.href === lastPageUrl || navigationTimer) {
+    return;
+  }
+
+  navigationTimer = setTimeout(() => {
+    navigationTimer = 0;
+    if (location.href === lastPageUrl) {
+      return;
+    }
+    lastPageUrl = location.href;
+    if (!isAdapted) {
+      return;
+    }
+
+    if (settings.focusMode) {
+      configureFocusMode();
+    }
+    if (settings.fontScale !== 1) {
+      clearTimeout(observerTimer);
+      observerTimer = 0;
+      pendingMutationRoots.clear();
+      queueFullFontScaling();
+    }
+    if (settings.language !== "English" || settings.simplifyText) {
+      deactivateTranslation(true);
+      startTranslation();
+    }
+  }, UPDATE_INTERVAL_MS);
 }
 
 function createFloatingControl() {
@@ -1005,6 +1102,56 @@ function createFloatingControl() {
   controlHost.style.setProperty("gap", "6px", "important");
 
   const shadow = controlHost.attachShadow({ mode: "closed" });
+  const consentStyle = document.createElement("style");
+  consentStyle.textContent = `
+    section {
+      box-sizing: border-box;
+      width: min(340px, calc(100vw - 32px));
+      padding: 12px;
+      border: 1px solid #d5d9e2;
+      border-radius: 8px;
+      background: #fff;
+      color: #202735;
+      box-shadow: 0 2px 9px rgba(0,0,0,.18);
+      font: 14px/1.45 Arial, sans-serif;
+    }
+    p { margin: 0 0 8px; }
+    section button {
+      margin: 2px 6px 2px 0;
+      padding: 6px 9px;
+      border: 1px solid #4038c9;
+      border-radius: 5px;
+      background: #fff;
+      color: #302993;
+      font: inherit;
+      cursor: pointer;
+    }
+    section button:focus-visible { outline: 3px solid #4038c9; outline-offset: 2px; }
+  `;
+  consentNotice = document.createElement("section");
+  consentNotice.setAttribute("aria-label", "Adaptlyx translation permission");
+  consentNotice.hidden = true;
+  const consentText = document.createElement("p");
+  consentText.textContent = "Adaptlyx can translate or simplify this page. This sends the page's visible text (never form fields) to Google Gemini.";
+  const allowButton = document.createElement("button");
+  allowButton.type = "button";
+  allowButton.textContent = "Allow on this site";
+  allowButton.addEventListener("click", (event) => {
+    if (event.isTrusted && isAdapted && !consentNotice.hidden) {
+      startTranslation(true);
+      controlButton.focus();
+    }
+  });
+  const dismissButton = document.createElement("button");
+  dismissButton.type = "button";
+  dismissButton.textContent = "Not now";
+  dismissButton.addEventListener("click", () => {
+    consentDismissed = true;
+    consentNotice.hidden = true;
+    controlButton.focus();
+  });
+  consentNotice.append(consentText, allowButton, dismissButton);
+  shadow.append(consentStyle, consentNotice);
   translationIndicator = document.createElement("span");
   translationIndicator.style.cssText = [
     "display: none",
@@ -1049,11 +1196,11 @@ function createFloatingControl() {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const type = typeof message === "string" ? message : message && message.type;
   if (type === "APPLY_SETTINGS") {
-    applySettings(message.settings);
+    applySettings(message.settings, message.userInitiated === true);
   } else if (type === "RESET") {
     showOriginal(false);
   } else if (type === "PREWARM_TRANSLATION") {
-    prewarmTranslations()
+    prewarmTranslations(message.confirmedUrl)
       .then(sendResponse)
       .catch((error) => {
         sendResponse({ success: false, message: error.message || "Translation pre-warming failed." });
@@ -1062,9 +1209,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 });
 
+chrome.storage.onChanged.addListener((changes, area) => {
+  const consent = changes.consentedOrigins;
+  const origin = consentOrigin();
+  if (area === "local" && isAdapted && consent?.oldValue?.includes(origin)
+      && !consent.newValue?.includes(origin)) {
+    startTranslation();
+  }
+});
+
 createFloatingControl();
+window.addEventListener("popstate", checkPageUrl);
+window.addEventListener("hashchange", checkPageUrl);
+setInterval(checkPageUrl, URL_CHECK_INTERVAL_MS);
 chrome.storage.sync.get("settings").then(({ settings: savedSettings }) => {
-  if (savedSettings) {
+  if (savedSettings && settingsRevision === 0) {
     applySettings(savedSettings);
   }
 }).catch((error) => {

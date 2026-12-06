@@ -589,22 +589,31 @@
                   <option>General medicine</option>
                   <option>Preventive diagnostics</option>
                 </select>
+                <p class="form-help">Choose the department you want to visit.</p>
               </div>
               <div class="field">
                 <label for="preferred-date">Preferred date *</label>
                 <input id="preferred-date" name="preferredDate" type="date" required>
+                <p class="form-help">Select a date that works for your schedule.</p>
               </div>
             </div>
             <div class="form-row">
               <div class="field">
                 <label for="patient-name">Patient name *</label>
-                <input id="patient-name" name="patientName" type="text" autocomplete="name" required>
+                <input id="patient-name" name="patientName" type="text" autocomplete="name" placeholder="Alex Example" required>
               </div>
               <div class="field">
                 <label for="patient-phone">Phone number *</label>
-                <input id="patient-phone" name="phone" type="tel" autocomplete="tel" required>
+                <input id="patient-phone" name="phone" type="tel" autocomplete="tel" placeholder="(800) 555-0100" required>
+                <p class="form-help">Use a fictional number for this demonstration.</p>
               </div>
             </div>
+            <p class="notice">
+              <strong>Consent and data policy:</strong> Submission constitutes a non-binding request for outpatient evaluation;
+              any triage categorization or clinical recommendation remains contingent upon clinician review and applicable
+              institutional protocols. Use synthetic entries only; this demonstration processes the request locally and does
+              not transmit or retain appointment information.
+            </p>
             <p class="form-help">
               By submitting this form, you are requesting a call from CityCare. Do not include urgent or emergency information.
             </p>
@@ -671,10 +680,8 @@
 
       document.getElementById("appointment-form").addEventListener("submit", (event) => {
         event.preventDefault();
-        const form = event.currentTarget;
-        const name = form.elements.patientName.value.trim();
         const success = document.getElementById("form-success");
-        success.textContent = `Thank you${name ? `, ${name}` : ""}. Your demo appointment request has been received. No information was sent.`;
+        success.textContent = "Thank you. Your demo appointment request has been received. No information was sent.";
         success.hidden = false;
       });
     </script>
