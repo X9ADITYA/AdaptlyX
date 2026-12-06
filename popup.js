@@ -270,7 +270,7 @@ async function saveAndApplySettings() {
       });
     }
 
-    showStatus("Settings saved.");
+    showStatus("Profile saved, follows you across websites.");
   } catch (error) {
     showStatus(`Settings saved, but could not be applied to this page: ${error.message}`);
   }

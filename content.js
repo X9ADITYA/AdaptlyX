@@ -441,7 +441,9 @@ function findFocusMain() {
 
   let largestTextBlock = null;
   let largestTextLength = 0;
-  document.querySelectorAll("body section,body div").forEach((element) => {
+  document.querySelectorAll(
+    "body div,body section,body p,body li,body h1,body h2,body h3,body h4,body h5,body h6,body blockquote,body pre"
+  ).forEach((element) => {
     if (element.closest("#adaptlyx-control") || !isFocusVisible(element)) {
       return;
     }
