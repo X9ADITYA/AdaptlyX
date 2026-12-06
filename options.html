@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Adaptlyx Options</title>
+    <style>
+      body {
+        max-width: 520px;
+        margin: 40px auto;
+        padding: 0 20px;
+        color: #202735;
+        font: 16px/1.5 Arial, sans-serif;
+      }
+
+      label {
+        display: block;
+        margin: 20px 0 6px;
+        font-weight: 600;
+      }
+
+      input {
+        box-sizing: border-box;
+        width: 100%;
+        padding: 10px;
+        border: 1px solid #cbd1dd;
+        border-radius: 6px;
+        font: inherit;
+      }
+
+      button {
+        margin-top: 12px;
+        padding: 9px 16px;
+        border: 0;
+        border-radius: 6px;
+        background: #4b49c8;
+        color: white;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Adaptlyx settings</h1>
+    <label for="api-key">Gemini API key</label>
+    <input id="api-key" type="password" autocomplete="off" spellcheck="false">
+    <button id="save-button" type="button">Save</button>
+    <p id="confirmation" role="status" aria-live="polite"></p>
+    <script src="options.js"></script>
+  </body>
+</html>

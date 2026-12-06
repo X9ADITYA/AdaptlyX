@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Adaptlyx</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main class="popup">
+      <header>
+        <h1>Adaptlyx</h1>
+        <p class="subtitle">The web, made easy for you</p>
+      </header>
+
+      <label for="request">How would you like this website to change?</label>
+      <div class="request-row">
+        <textarea id="request" rows="3" placeholder="Tell us what would make this page easier..."></textarea>
+        <button id="mic-button" class="mic-button" type="button" aria-label="Voice input (coming soon)" title="Coming soon">🎙</button>
+      </div>
+      <button id="adapt-button" class="primary-button" type="button">Adapt this website</button>
+
+      <section class="profiles" aria-labelledby="profiles-title">
+        <h2 id="profiles-title">Quick profiles</h2>
+        <div class="profile-buttons">
+          <button class="profile-button" type="button" data-profile="elderly">Elderly</button>
+          <button class="profile-button" type="button" data-profile="lowVision">Low vision</button>
+          <button class="profile-button" type="button" data-profile="dyslexia">Dyslexia</button>
+          <button class="profile-button" type="button" data-profile="marathiSimple">Marathi + simple</button>
+        </div>
+      </section>
+
+      <section class="quick-settings" aria-label="Quick settings">
+        <button class="chip" type="button" data-setting="fontScale" aria-pressed="false">Large text</button>
+        <button class="chip" type="button" data-setting="highContrast" aria-pressed="false">High contrast</button>
+        <button class="chip" type="button" data-setting="focusMode" aria-pressed="false">Focus mode</button>
+        <button class="chip" type="button" data-setting="simplifyText" aria-pressed="false">Simple language</button>
+      </section>
+
+      <section id="changes-section" class="changes" aria-labelledby="changes-title" hidden>
+        <h2 id="changes-title">What changed</h2>
+        <div id="changes-list" class="change-chips"></div>
+      </section>
+
+      <label for="language">Language</label>
+      <select id="language">
+        <option>English</option>
+        <option>Hindi</option>
+        <option>Marathi</option>
+      </select>
+
+      <div class="secondary-actions">
+        <button id="original-button" class="secondary-button" type="button">Show original</button>
+        <button id="reset-button" class="secondary-button" type="button">Reset</button>
+      </div>
+      <p id="status" class="status" role="status" aria-live="polite"></p>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>
