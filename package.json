@@ -7,7 +7,9 @@
     "dev": "tsx server.ts",
     "build": "tsc --noEmit",
     "start": "node server.ts",
-    "lint": "tsc --noEmit && node --check chrome-shim.js && node --check popup.js && node --check content.js && node --check voice.js && node --check options.js"
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "lint": "eslint . && prettier --check \"config.js\" \"content-logic.js\" \"site-consent.js\" \"guide-logic.js\" \"gemini-client.js\" \"tests/**/*.js\" \"vitest.config.js\" \"eslint.config.js\" \".prettierrc.json\" && tsc --noEmit && node --check chrome-shim.js && node --check popup.js && node --check content.js && node --check voice.js && node --check options.js"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",
@@ -15,5 +17,13 @@
     "express": "^5.3.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "jsdom": "^29.1.1",
+    "prettier": "^3.10.2",
+    "vitest": "^5.1.2"
   }
 }

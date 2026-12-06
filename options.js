@@ -37,22 +37,6 @@ forgetOrigins.addEventListener("click", async () => {
   }
 });
 
-<<<<<<< HEAD
-chrome.storage.local.get("geminiApiKey").then(({ geminiApiKey }) => {
-  apiKeyInput.value = geminiApiKey || "";
-}).catch((error) => {
-  confirmation.textContent = `Could not load API key: ${error.message}`;
-});
-
-document.getElementById("save-button").addEventListener("click", async () => {
-  try {
-    await chrome.storage.local.set({ geminiApiKey: apiKeyInput.value.trim() });
-    confirmation.textContent = "API key saved on this device.";
-  } catch (error) {
-    confirmation.textContent = `Could not save API key: ${error.message}`;
-  }
-});
-
 async function getPrewarmTarget() {
   const [currentTab] = await chrome.tabs.query({ active: true, currentWindow: true });
   if (currentTab?.url !== chrome.runtime.getURL("options.html")) {
@@ -65,9 +49,6 @@ async function getPrewarmTarget() {
     .filter((tab) => tab.windowId !== currentTab.windowId)
     .sort((left, right) => (right.lastAccessed || 0) - (left.lastAccessed || 0))[0];
 }
-
-=======
->>>>>>> d4afabe8a26e1fa8c10118f3c71fee36aa1e38ad
 prewarmButton.addEventListener("click", async () => {
   prewarmButton.disabled = true;
   prewarmButton.textContent = "Pre-warming…";

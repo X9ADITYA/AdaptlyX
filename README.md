@@ -13,6 +13,18 @@ Adaptlyx is a Chrome extension prototype that helps people read and navigate ord
 
 The extension runs directly from the extracted folder. Keep that folder in place while the extension is installed. No build step or package installation is required.
 
+## Run tests and lint
+
+For development, install the project dependencies and run the test suite and lint checks:
+
+```sh
+npm ci
+npm test
+npm run lint
+```
+
+Tests use Vitest with jsdom and cover reversible page styling, visible-text extraction, translation consent, Gemini request handling, and guided-form field selection. GitHub Actions runs lint and tests on pushes and pull requests.
+
 ## Two-minute reviewer walkthrough
 
 1. Open the hospital demo, then open Adaptlyx and choose **Low vision**. Look for larger text and buttons, high contrast, and the **What changed** summary.

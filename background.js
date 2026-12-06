@@ -1,24 +1,20 @@
-const MODEL_NAME = "gemini-4-hydrogen";
-const FALLBACK_MODEL_NAME = "gemini-3.5-flash-lite";
-const REQUEST_TIMEOUT_MS = 20000;
-const PRIMARY_COOLDOWN_MS = 10 * 60 * 1000;
-const PRIMARY_COOLDOWN_KEY = "geminiPrimaryCooldownUntil";
-const FALLBACK_HTTP_STATUSES = new Set([404, 429, 500, 503]);
+import { config } from "./config.js";
+import { AdaptlyxRequestError, requestJsonWithModel } from "./gemini-client.js";
+import { isSiteAllowed } from "./site-consent.js";
+
+const {
+  ALLOWED_LANGUAGES,
+  DEFAULT_SETTINGS,
+  FALLBACK_MODEL_NAME,
+  MAX_TRANSLATION_BATCH_SIZE,
+  MODEL_NAME,
+  PRIMARY_COOLDOWN_KEY,
+  PRIMARY_COOLDOWN_MS
+} = config;
+const FALLBACK_HTTP_STATUSES = new Set(config.FALLBACK_HTTP_STATUSES);
 let primaryCooldownUntil = 0;
 let primaryCooldownReady;
 let consentWrites = Promise.resolve();
-const DEFAULT_SETTINGS = {
-  fontScale: 1,
-  highContrast: false,
-  largeButtons: false,
-  focusMode: false,
-  language: "English",
-  simplifyText: false,
-  lineSpacing: 1,
-  dyslexiaFont: false
-};
-const ALLOWED_LANGUAGES = ["English", "Hindi", "Marathi"];
-const MAX_TRANSLATION_BATCH_SIZE = 40;
 const TRANSLATION_CACHE_PREFIX = "adaptlyx-translation-";
 const PENDING_VOICE_TRANSCRIPT_KEY = "pendingVoiceTranscript";
 const SETTINGS_SCHEMA = {
@@ -56,16 +52,6 @@ const TRANSLATION_SCHEMA = {
   }
 };
 const SYSTEM_INSTRUCTION = "You convert a user's description of their difficulties using websites into a JSON settings object. Only output JSON matching the schema. Be generous: if the user says they cannot read small text, set fontScale to at least 1.5. If they mention a language, set it. If they say they are confused or not comfortable, set simplifyText and focusMode to true. Merge with currentSettings; do not reset values the user did not mention.";
-
-class AdaptlyxRequestError extends Error {
-  constructor(code, message, details = {}) {
-    super(message);
-    this.code = code;
-    this.status = details.status;
-    this.model = details.model;
-    this.serverMessage = details.serverMessage;
-  }
-}
 
 function normalizeSettings(candidate, fallback) {
   const input = candidate && typeof candidate === "object" && !Array.isArray(candidate)
@@ -108,121 +94,6 @@ async function getApiKey() {
     throw new AdaptlyxRequestError("MISSING_API_KEY", "Add your Gemini API key in Adaptlyx Options.");
   }
   return stored.geminiApiKey;
-}
-
-async function getHttpError(response, modelName, apiKey) {
-  let responseBody = "";
-  try {
-    responseBody = await response.text();
-  } catch {
-    responseBody = "";
-  }
-
-  const status = response.status;
-  let message = `Gemini returned HTTP ${status}. Try again or use a Quick profile.`;
-  if (status === 401 || status === 403) {
-    message = "Your API key looks invalid. Check it on the Options page.";
-  } else if (status === 400 && /API_KEY_INVALID|API key not valid/i.test(responseBody)) {
-    message = "Gemini rejected the API key (HTTP 400). Check it on the Options page.";
-  } else if (status === 429 || status === 500 || status === 503) {
-    message = "Gemini is busy. Try again or use a Quick profile.";
-  }
-
-  return new AdaptlyxRequestError(
-    "HTTP_ERROR",
-    message,
-    { status, model: modelName, serverMessage: redactApiKey(responseBody || response.statusText, apiKey) }
-  );
-}
-
-function redactApiKey(text, apiKey) {
-  return text.split(apiKey).join("[redacted]");
-}
-
-async function requestJsonWithModel(modelName, systemInstruction, userText, responseSchema, apiKey) {
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-  let result;
-  try {
-    const response = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`,
-      {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          "x-goog-api-key": apiKey
-        },
-        body: JSON.stringify({
-          systemInstruction: {
-            parts: [{ text: systemInstruction }]
-          },
-          contents: [{
-            role: "user",
-            parts: [{ text: userText }]
-          }],
-          generationConfig: {
-            responseMimeType: "application/json",
-            responseSchema,
-            thinkingConfig: {
-              thinkingLevel: "low"
-            }
-          }
-        })
-      }
-    );
-    if (!response.ok) {
-      throw await getHttpError(response, modelName, apiKey);
-    }
-    result = await response.json();
-  } catch (error) {
-    if (error instanceof AdaptlyxRequestError) {
-      throw error;
-    }
-    const details = { model: modelName, serverMessage: redactApiKey(String(error), apiKey) };
-    if (controller.signal.aborted) {
-      throw new AdaptlyxRequestError("REQUEST_TIMEOUT", "Gemini took too long. Try again or use a Quick profile.", details);
-    }
-    if (error instanceof TypeError) {
-      throw new AdaptlyxRequestError("NETWORK_ERROR", "Couldn't reach Gemini. Check your connection or use a Quick profile.", details);
-    }
-    throw new AdaptlyxRequestError(
-      "INVALID_RESPONSE",
-      "Gemini returned an unreadable response. Try again.",
-      details
-    );
-  } finally {
-    clearTimeout(timeout);
-  }
-
-  const responseText = result
-    && result.candidates
-    && result.candidates[0]
-    && result.candidates[0].content
-    && Array.isArray(result.candidates[0].content.parts)
-    && result.candidates[0].content.parts[0]
-    && typeof result.candidates[0].content.parts[0].text === "string"
-    ? result.candidates[0].content.parts[0].text.trim()
-    : "";
-  if (!responseText) {
-    throw new AdaptlyxRequestError(
-      "INVALID_RESPONSE",
-      "Gemini returned no result. Try rephrasing your request.",
-      { model: modelName }
-    );
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(responseText);
-  } catch (error) {
-    throw new AdaptlyxRequestError(
-      "INVALID_JSON",
-      "Gemini returned unreadable results. Try again.",
-      { model: modelName, serverMessage: redactApiKey(String(error), apiKey) }
-    );
-  }
-  return parsed;
 }
 
 function logModelError(error) {
@@ -367,7 +238,7 @@ function updateTranslationConsent(message, sender) {
 }
 
 async function requireTranslationConsent(origin) {
-  if (!origin || !(await readConsentedOrigins()).includes(origin)) {
+  if (!isSiteAllowed(origin, await readConsentedOrigins())) {
     throw new AdaptlyxRequestError("CONSENT_DENIED", "Allow translation on this site first.");
   }
 }

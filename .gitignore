@@ -1,0 +1,24 @@
+# Dependencies
+/node_modules/
+
+# Build and test output
+/dist/
+/build/
+/coverage/
+/.vite/
+/.vitest/
+
+# Local environment files; keep the template tracked
+.env
+.env.*
+!.env.example
+
+# Package-manager and application logs
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+*.log
+
+# OS-generated files
+.DS_Store
+Thumbs.db

@@ -5,7 +5,8 @@
   "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": ["<all_urls>"],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "background.js",
+    "type": "module"
   },
   "content_scripts": [
     {
@@ -18,5 +19,17 @@
   "action": {
     "default_popup": "popup.html"
   },
-  "options_page": "options.html"
+  "options_page": "options.html",
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "config.js",
+        "content-logic.js",
+        "content-main.js",
+        "guide-logic.js",
+        "guide-main.js"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ]
 }
